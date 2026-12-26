@@ -35,7 +35,23 @@ function createPanel(React, enabled) {
   const h = React.createElement;
   /** @type {[string, PanelOption[]][]} */
   const groups = [
+    ['广告与弹窗', [
+      ['splash', '开屏广告', ''],
+      ['banners', '频道横幅与房间轮播', ''],
+      ['roomAds', '进房和退频弹窗', ''],
+      ['serverPromo', '服务器活动推广', ''],
+      ['shopPopup', '商城自动弹窗', ''],
+      ['otherAds', '播放中心、表情、发现和点赞页广告', '']
+    ]],
+    ['发现与商城', [
+      ['discoverStart', '启动时自动打开发现', ''],
+      ['discoverTips', '发现菜单的推广提醒', ''],
+      ['shopBadge', '商城图标动画和红点', ''],
+      ['shopBubble', '商城入口的推广气泡', ''],
+      ['menuTips', '个人菜单的商城和会员提示', '']
+    ]],
     ['组队与小游戏', [
+      ['teamTools', '标题栏组队工具', ''],
       ['recruit', '成员列表的组队招募', '.team-summary'],
       ['invite', '频道组队倒计时', '.team-channel-hint'],
       ['games', '语音麦位的小游戏推荐', [
@@ -45,7 +61,8 @@ function createPanel(React, enabled) {
       ].join(',')],
       ['gameButtons', '聊天和语音栏的小游戏入口', '.mini-game-entry']
     ]],
-    ['推广与升级', [
+    ['语音与推广', [
+      ['voiceOffers', '语音面板未领取的游戏推广任务', ''],
       ['upsell', '分享画面、直播和语音升级提示',
         '.ssd-upgrade-entry,.buff-hq-tooltip__cta,.golive-self-upgrade-icon,[data-for="audience-box-tooltip"]:has(> .golive-self-upgrade-icon)'],
       ['accelerator', '加速器推广和工具入口', [
@@ -57,7 +74,7 @@ function createPanel(React, enabled) {
       ['recorder', '录音面板横幅', '.recording-ctrl-panel-banner']
     ]],
     ['声音与特效', [
-      ['orders', '陪玩新订单和提醒音', ''],
+      ['orders', '陪玩订单提示音', ''],
       ['gifts', '送礼动画', '.gift-canvas,.gift-play-item,.radio-guild-gift-canvas']
     ]]
   ];
@@ -65,28 +82,38 @@ function createPanel(React, enabled) {
   const styles = `
     #kq-trigger{cursor:pointer;padding:0;border:0;background:transparent;-webkit-app-region:no-drag}
     #kq-trigger:hover,#kq-trigger[aria-expanded=true]{color:var(--color-brand-active,#65ad23);background:rgba(120,180,65,.12)}
-    #kq-panel{position:fixed;inset:44px 12px auto auto;margin:0;width:min(324px,calc(100vw - 24px));
-      max-height:calc(100vh - 60px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;
-      color:var(--color-text-primary,#2e303a);background:var(--color-bg-elevated,#fff);
-      border:1px solid rgba(128,135,150,.2);border-radius:14px;box-shadow:0 10px 40px #0d172329,0 2px 6px #0d17230a;
+    #kq-panel{position:fixed;inset:44px 12px auto auto;margin:0;width:min(356px,calc(100vw - 24px));
+      max-height:calc(100vh - 70px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;
+      --kq-muted:var(--color-text-secondary,#717680);--kq-line:rgba(128,135,150,.19);
+      --kq-bg:var(--color-bg-elevated,#fff);--kq-accent:var(--color-brand-primary,#72bd30);
+      color:var(--color-text-primary,#2e303a);background:var(--kq-bg);
+      border:1px solid var(--kq-line);border-radius:14px;box-shadow:0 12px 42px #0d17232b,0 2px 8px #0d172312;
       font:13px/1.5 "Microsoft YaHei UI",sans-serif;text-align:left;white-space:normal;-webkit-app-region:no-drag}
     #kq-panel:not(:popover-open){display:none}
     #kq-panel:popover-open{display:block;padding:0}
-    #kq-panel header,#kq-panel button{display:flex;align-items:center;justify-content:space-between;gap:8px}
-    #kq-panel header{padding:13px 14px 10px 18px;font-size:15px;font-weight:600}
+    #kq-panel header,#kq-panel button,#kq-panel .kq-group{display:flex;align-items:center;gap:8px}
+    #kq-panel header{padding:14px 14px 11px 18px;position:sticky;top:0;z-index:1;background:var(--kq-bg)}
+    #kq-panel strong{font:600 16px/1.5 "Microsoft YaHei UI",sans-serif}
     #kq-panel button{cursor:pointer;font:inherit;color:inherit;border:0;background:none;
-      padding:8px;border-radius:7px;text-align:left;width:100%;-webkit-app-region:no-drag}
-    #kq-panel button:hover{background:rgba(127,135,145,.1)}
-    #kq-panel button:focus-visible,#kq-trigger:focus-visible{outline:2px solid var(--color-brand-primary,#7acc35)}
-    #kq-panel header button{width:26px;height:26px;justify-content:center;padding:0;color:var(--color-text-secondary);font-size:18px}
-    #kq-panel section{padding:8px 10px;border-top:1px solid rgba(127,135,145,.16)}
-    #kq-panel h3,#kq-panel footer{margin:0;color:var(--color-text-secondary,#717680);font:12px/1.5 "Microsoft YaHei UI",sans-serif}
-    #kq-panel h3{padding:2px 8px 4px;font-weight:600}
-    #kq-panel footer{padding:6px 18px 14px}
+      padding:8px;border-radius:7px;text-align:left;-webkit-app-region:no-drag}
+    #kq-panel button:hover{background:rgba(127,135,145,.11)}
+    #kq-panel button:focus-visible,#kq-trigger:focus-visible{outline:2px solid var(--kq-accent)}
+    #kq-panel header button{margin-left:auto;width:26px;height:26px;justify-content:center;padding:0;color:var(--kq-muted);font-size:19px}
+    #kq-panel section{padding:5px 10px;border-top:1px solid var(--kq-line)}
+    #kq-panel .kq-heading{flex:1;font-weight:600;gap:9px}
+    #kq-panel .kq-heading::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+      transform:rotate(-45deg);margin:0 3px 0 1px;color:var(--kq-muted)}
+    #kq-panel .kq-heading[aria-expanded=true]::before{transform:translateY(-2px) rotate(45deg)}
+    #kq-panel small,#kq-panel footer,#kq-panel .kq-batch{color:var(--kq-muted);font:12px/1.5 "Microsoft YaHei UI",sans-serif}
+    #kq-panel .kq-batch{padding:4px 9px;border:1px solid var(--kq-line);border-radius:8px}
+    #kq-panel .kq-body{padding:0 0 4px}
+    #kq-panel .kq-body[hidden]{display:none}
+    #kq-panel [role=switch]{width:100%;justify-content:space-between;padding:8px 10px 8px 26px}
+    #kq-panel footer{padding:11px 18px;border-top:1px solid var(--kq-line);background:var(--kq-bg)}
     #kq-panel i{flex:none;width:30px;height:17px;border-radius:12px;background:rgba(128,137,153,.46)}
     #kq-panel i::after{content:"";display:block;background:#fff;width:13px;height:13px;
       margin:2px;border-radius:50%;box-shadow:0 1px 2px #0002}
-    #kq-panel [aria-checked=true] i{background:var(--color-brand-primary,#7acc35)}
+    #kq-panel [aria-checked=true] i{background:var(--kq-accent)}
     #kq-panel [aria-checked=true] i::after{transform:translateX(13px)}
     @media (prefers-reduced-motion:no-preference){#kq-panel i::after{transition:transform .14s}}
   `;
@@ -96,6 +123,7 @@ function createPanel(React, enabled) {
     const panel = React.useRef(null);
     const [flags, setFlags] = React.useState(() => Object.fromEntries(rows.map(([key]) => [key, enabled(key)])));
     const [note, setNote] = React.useState('');
+    const [expanded, setExpanded] = React.useState(0);
     React.useEffect(() => {
       const node = panel.current;
       function sync() {
@@ -105,19 +133,30 @@ function createPanel(React, enabled) {
       return () => node.removeEventListener('toggle', sync);
     }, []);
 
-    /** @param {string} key */
-    function toggle(key) {
-      const next = !flags[key];
-      try { localStorage.setItem('kook-quiet.' + key, next ? 'on' : 'off'); }
-      catch { setNote('无法保存设置，请检查本机存储。'); return; }
-      setFlags({ ...flags, [key]: next });
-      if (key === 'accelerator') setNote('加速器工具栏在下次加载时更新。');
+    /** @param {PanelOption[]} items @param {boolean} next */
+    function change(items, next) {
+      const updated = { ...flags };
+      const keys = items.map(([key]) => key).filter(key => flags[key] !== next);
+      try {
+        for (const key of keys) {
+          localStorage.setItem('kook-quiet.' + key, next ? 'on' : 'off');
+          updated[key] = next;
+        }
+        if (keys.includes('discoverStart')) setNote('已保存。启动页面在下次打开 KOOK 时更新。');
+        else if (keys.some(key => ['teamTools','shopBadge','shopBubble','menuTips','discoverTips','banners','accelerator'].includes(key)))
+          setNote('已保存。已有入口和提醒可能需要重启 KOOK 才会刷新。');
+        else if (keys.some(key => ['splash','roomAds','serverPromo','shopPopup','otherAds','voiceOffers'].includes(key)))
+          setNote('已保存。下次加载对应内容时生效。');
+        else setNote('已保存，设置已生效。');
+      } catch { setNote('部分设置未保存，请检查本机存储。'); }
+      setFlags(updated);
     }
     function open() {
       const node = panel.current;
       const rect = trigger.current.getBoundingClientRect();
-      node.style.right = Math.max(12, Math.min(innerWidth - 336, innerWidth - rect.right)) + 'px';
+      node.style.right = Math.max(12, Math.min(innerWidth - 368, innerWidth - rect.right)) + 'px';
       node.style.top = (rect.bottom + 8) + 'px';
+      node.style.maxHeight = Math.max(100, innerHeight - rect.bottom - 20) + 'px';
       node.togglePopover();
     }
 
@@ -127,12 +166,31 @@ function createPanel(React, enabled) {
       h('style', null, styles + hidden),
       h('div', { id:'kq-panel', ref:panel, popover:'auto', role:'dialog', 'aria-label':'净化设置',
         onClick:e => e.stopPropagation(), onDoubleClick:e => e.stopPropagation() },
-        h('header', null, '净化设置', h('button', { type:'button', 'aria-label':'关闭净化设置',
-          onClick:() => { panel.current.hidePopover(); trigger.current.focus(); } }, '×')),
-        ...groups.map(([heading, items]) => h('section', { key:heading }, h('h3', null, heading),
-          ...items.map(([key, label]) => h('button', { type:'button', key, role:'switch',
-            'aria-checked':flags[key], onClick:() => toggle(key) }, label, h('i', {'aria-hidden':true}))))),
-        h('footer', { 'aria-live':'polite' }, note || '开启即屏蔽，设置自动保存在本机。')),
+        h('header', null, h('strong',null,'净化设置'),
+          h('small',null,'已开启 ' + rows.filter(([key]) => flags[key]).length + ' / ' + rows.length),
+          h('button', { type:'button', 'aria-label':'关闭净化设置',
+            onClick:() => { panel.current.hidePopover(); trigger.current.focus(); } }, '×')),
+        ...groups.map(([heading, items], index) => {
+          const count = items.filter(([key]) => flags[key]).length;
+          const all = count === items.length;
+          const id = 'kq-group-' + index;
+          const batch = all ? '全关' : '全开';
+          return h('section', { key:heading },
+            h('div', {className:'kq-group'},
+              h('button', { type:'button',className:'kq-heading','aria-controls':id,
+                'aria-expanded':expanded === index, onClick:() => setExpanded(expanded === index ? -1 : index) },
+                heading, h('small',null,count + ' / ' + items.length)),
+              h('button', { type:'button',className:'kq-batch','aria-label':heading + batch,
+                onClick:() => change(items, !all) }, batch)),
+            h('div',{id,className:'kq-body',hidden:expanded !== index},
+              ...items.map(item => {
+                const [key, label] = item;
+                return h('button', { type:'button', key, role:'switch', 'data-key':key,
+                  'aria-checked':flags[key], onClick:() => change([item], !flags[key]) },
+                  label, h('i', {'aria-hidden':true}));
+              })));
+        }),
+        h('footer', { 'aria-live':'polite' }, note || '开启即屏蔽对应内容，设置自动保存在本机。')),
       h('button', { id:'kq-trigger', ref:trigger, type:'button', className:'win-title-bar-icon',
         title:'净化设置', 'aria-label':'净化设置', 'aria-controls':'kq-panel', 'aria-haspopup':'dialog',
         'aria-expanded':false, onClick:open },

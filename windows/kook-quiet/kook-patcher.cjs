@@ -11,17 +11,29 @@ const { createPanel, enabled, filterTools } = require('./settings-panel.cjs');
 
 /** @param {Buffer} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const marker = '/* KOOK-Quiet v';
+const marker = '/* KOOK-Quiet */';
 
-// 两个 GET 实现的前两个参数都是相对路径、查询参数。其他请求原样交还。
-/** @param {string} url @param {{position?: number, promotion_code?: string}} [query] */
-function quietAds(url, query) {
-  if (url === '/api/v3/ad/list' && query?.position === 24)
+// 手动活动链接始终交给 KOOK。按展示区域分别处理自动广告请求。
+/**
+ * @param {string} url
+ * @param {{position?: number, promotion_code?: string}} query
+ * @param {(key: string) => boolean} enabled
+ */
+function quietAds(url, query, enabled) {
+  if (!query || query.promotion_code) return;
+  if (url === '/api/v3/ad/list' && query.position === 24 && enabled('serverPromo')) {
     return Promise.resolve({ code: 0, data: { items: [] } });
+  }
   if (url !== '/api/v3/ad-placement/list' && url !== '/v3/ad-placement/list') return;
-  // 频道横幅、房间轮播、退频、进房、开屏、商城自动弹窗、播放中心、表情、发现、点赞列表。
-  if (!query?.promotion_code && /** @type {(number | undefined)[]} */ ([2,3,4,5,6,7,9,10,11,13]).includes(query?.position))
-    return Promise.resolve({ code: 0, data: [] });
+  const { position } = query;
+  if (typeof position !== 'number') return;
+  /** @type {Record<number, string>} */
+  const placements = {
+    2: 'banners', 3: 'banners', 4: 'roomAds', 5: 'roomAds', 6: 'splash',
+    7: 'shopPopup', 9: 'otherAds', 10: 'otherAds', 11: 'otherAds', 13: 'otherAds',
+  };
+  const key = placements[position];
+  if (key && enabled(key)) return Promise.resolve({ code: 0, data: [] });
 }
 
 // 语音面板的推广卡片。状态 2 展示广告描述，3/4/8 分别是进行中、待领奖和待绑定。
@@ -66,110 +78,95 @@ function replaceOnce(js, from, to) {
   return js.replace(from, () => to);
 }
 
-/** @param {string} js @param {string} chunk */
-function quietNavigation(js, chunk) {
-  if (chunk === 'index') {
-    // 只改根路由，保留手动进入发现页、搜索和活动深链。
-    return replaceOnce(js, 'key:"root",exact:!0,redirectTo:"/discover"',
-      'key:"root",exact:!0,redirectTo:"/home/friend/online"');
-  }
-  if (chunk === '7478') {
-    assert(js.includes('function eO(){let e=(0,eU.p)("Guild","TeamMatchEntry")'), '组队工具入口已变更');
-    js = replaceOnce(js, 'C&&a.createElement(eT,null),C&&a.createElement(eO,null)',
-      'C&&a.createElement(eT,null)');
-    // 商城图标固定为原生静态图标，保留鼠标提示、手动打开和商城内部福利。
-    js = replaceOnce(js, 'C=t||i||m,y=Q;', 'C=!1,y=Q;');
-    return replaceOnce(js, 'i&&i.content&&i.content.desc&&i.id!=d&&(_=!0),l&&(_=!1)', '_=!1');
-  }
-  if (chunk === '9875') {
-    return replaceOnce(js, 'return O?E=O:E||(E=w),l.createElement("div",{className:"user-setting-menu-list"}',
-      'return E=null,l.createElement("div",{className:"user-setting-menu-list"}');
-  }
-  if (chunk === '7723') {
-    // 发现页菜单的推广标签，不提交已读回执，不改私信和频道通知。
-    const skip = 'Number(e.show_type)===106&&e.show_key==="discover_page_tips"';
-    js = replaceOnce(js, 'this.mail_list=(e.data.items||[]).map(',
-      'this.mail_list=(e.data.items||[]).filter(e=>!(' + skip + ')).map(');
-    return replaceOnce(js, 'addMail(e){this.mail_list.findIndex(',
-      'addMail(e){if(' + skip + ')return;this.mail_list.findIndex(');
-  }
-  return js;
+// 每个脚本独立加载，直接嵌入读取开关的函数，不依赖全局初始化顺序。
+/** @param {string} key */
+function flag(key) {
+  return '(' + enabled + ')(' + JSON.stringify(key) + ')';
 }
 
 /** @param {string} js @param {string} chunk */
-function addQuietControls(js, chunk) {
+function patchInterface(js, chunk) {
+  if (chunk === 'index') {
+    return replaceOnce(js, 'key:"root",exact:!0,redirectTo:"/discover"',
+      'key:"root",exact:!0,redirectTo:' + flag('discoverStart') + '?"/home/friend/online":"/discover"');
+  }
   if (chunk === '7478') {
     const start = 'let u=c.default.label("[memoryWarning]")';
     assert(js.includes('a=n(96540)'), '标题栏 React 模块已变化');
-    // v4 校验要求注入的函数逐字节相同，剔除单行类型注释以兼容已有备份。
-    const panelSource = createPanel.toString().replace(/^ +\/\*\* @(type|param) [^\n]*\*\/\n/gm, '');
-    js = replaceOnce(js, start, 'const QuietPanel=(' + panelSource + ')(a,' + enabled + ');' + start);
-    return replaceOnce(js, 'C&&a.createElement(eT,null)',
-      'C&&a.createElement(eT,null),C&&a.createElement(QuietPanel,null)');
+    assert(js.includes('function eO(){let e=(0,eU.p)("Guild","TeamMatchEntry")'), '组队工具入口已变更');
+    js = replaceOnce(js, start, 'const QuietPanel=(' + createPanel + ')(a,' + enabled + ');' + start);
+    js = replaceOnce(js, 'C&&a.createElement(eT,null),C&&a.createElement(eO,null)',
+      'C&&a.createElement(eT,null),C&&!' + flag('teamTools') +
+      '&&a.createElement(eO,null),C&&a.createElement(QuietPanel,null)');
+    // 保留原生商城入口。静态图标、推广气泡分别控制。
+    js = replaceOnce(js, 'C=t||i||m,y=Q;', 'C=!' + flag('shopBadge') + '&&(t||i||m),y=Q;');
+    const bubble = 'i&&i.content&&i.content.desc&&i.id!=d&&(_=!0),l&&(_=!1)';
+    return replaceOnce(js, bubble, '!' + flag('shopBubble') + '&&(' + bubble + ')');
+  }
+  if (chunk === '9875') {
+    const menu = 'O?E=O:E||(E=w)';
+    const anchor = ',l.createElement("div",{className:"user-setting-menu-list"}';
+    return replaceOnce(js, 'return ' + menu + anchor,
+      'return ' + flag('menuTips') + '?E=null:(' + menu + ')' + anchor);
   }
   if (chunk === '7723') {
+    // 同时覆盖启动时的未读列表和运行期间的新增提醒，不提交已读回执。
+    const skip = 'Number(e.show_type)===106&&e.show_key==="discover_page_tips"&&' + flag('discoverTips');
+    js = replaceOnce(js, 'this.mail_list=(e.data.items||[]).map(',
+      'this.mail_list=(e.data.items||[]).filter(e=>!(' + skip + ')).map(');
+    js = replaceOnce(js, 'addMail(e){this.mail_list.findIndex(',
+      'addMail(e){if(' + skip + ')return;this.mail_list.findIndex(');
     const sound = 'if(null==p?void 0:p.filePath){let e=function(){try{var e;let t=n(73729)';
     return replaceOnce(js, sound,
       'if((p?.filePath?.endsWith?.("/audio/new-order.mp3")||p?.filePath?.endsWith?.("/audio/order_remind.mp3"))' +
-      '&&(' + enabled + ')("orders"))return Promise.resolve();' + sound);
+      '&&' + flag('orders') + ')return Promise.resolve();' + sound);
   }
   return js;
 }
 
+/** @param {string} js @param {string} chunk */
+function patchRequests(js, chunk) {
+  const voice = chunk === '1422' || chunk === 'toolbar';
+  const target = voice
+    ? /get:\(e,t,([nr])\)=>(\w+\(e,"GET",t,\1\))(?=,getGuildListWithRetry:)/g
+    : /get:\(e,t,n\)=>(\w+\(e,r\.N\.get,t,n\))(?=,post:)/g;
+  const hits = [...js.matchAll(target)];
+  assert(hits.length === 1 && hits[0], 'GET 实现已变更 ' + chunk);
+  const [params, request] = hits[0][0].split('=>');
+  assert(request);
+  let handler = request;
+  if (voice) {
+    // 仅过滤语音面板的推广任务，保留任务中心和已领取或进行中的任务。
+    handler = '(e==="/api/v3/promotion/console-center"&&t?.scenes==="1,6"&&' + flag('voiceOffers') +
+      '?' + request + '.then(' + filterVoiceOffers + '):' + request + ')';
+    handler = '(e==="/api/v3/toolbar/index"&&' + flag('accelerator') +
+      '?' + request + '.then(' + filterTools + '):' + handler + ')';
+  } else {
+    const call = 'this._buildAdBoxNode(),';
+    assert(js.includes('newGuildLeftTop'), '横幅布局已变更');
+    js = replaceOnce(js, call, '!' + flag('banners') + '&&' + call);
+  }
+  return js.replace(target, () => params + '=>' + marker + '(' + quietAds + ')(e,t,' + enabled + ')??' + handler);
+}
+
 /** @param {Buffer} data */
-function patch(data, version = 4) {
-  // Remove the JSDoc array cast to preserve the exact source of installed v1–v4 handlers.
-  const adSource = quietAds.toString().replace(/\/\*\* @type [^\n]*? \*\/ \((\[[\d,]+\])\)/, '$1');
+function patch(data) {
   const { header, entries } = parseAsar(data);
   const changed = new Set();
   for (const entry of entries) {
-    const nav = /^webapp\/build\/static\/js\/(7478|9875|7723)\.[a-f0-9]+(?:\.chunk)?\.js$/.exec(entry.key);
-    if (version >= 3 && nav?.[1]) {
-      assert(!entry.item.integrity && !changed.has(nav[1]), '无法识别界面脚本');
-      let js = quietNavigation(entry.bytes.toString('utf8'), nav[1]);
-      if (version >= 4) js = addQuietControls(js, nav[1]);
-      new Script(js, { filename: entry.key });
-      entry.bytes = Buffer.from(js);
-      changed.add(nav[1]);
-      continue;
-    }
-    const match = /^webapp\/build\/static\/js\/(index|9383|1422|toolbar)\.[a-f0-9]+\.js$/.exec(entry.key);
+    const match = /^webapp\/build\/static\/js\/(index|9383|1422|toolbar|7478|9875|7723)\.[a-f0-9]+(?:\.chunk)?\.js$/.exec(entry.key);
     if (!match?.[1]) continue;
     const chunk = match[1];
     assert(!entry.item.integrity && !changed.has(chunk), '无法识别资源格式');
     let js = entry.bytes.toString('utf8');
-    assert(!js.includes(marker), '检测到补丁标记，请检查原始备份');
-    const legacy = chunk === 'index' || chunk === '9383';
-    const target = legacy
-      ? /get:\(e,t,n\)=>(\w+\(e,r\.N\.get,t,n\))(?=,post:)/g
-      : /get:\(e,t,([nr])\)=>(\w+\(e,"GET",t,\1\))(?=,getGuildListWithRetry:)/g;
-    const hits = [...js.matchAll(target)];
-    assert.equal(hits.length, 1, 'GET 实现已变更 ' + chunk);
-    assert(hits[0]);
-    const [params, request] = hits[0][0].split('=>');
-    let handler = request;
-    if (version >= 2 && !legacy) {
-      // 仅处理 voice_panel 服务的普通房间和派对场景。保留主程序任务中心的数据。
-      handler = '(e==="/api/v3/promotion/console-center"&&t?.scenes==="1,6"?' +
-        request + '.then(' + filterVoiceOffers.toString() + '):' + request + ')';
-      if (version >= 4) {
-        handler = '(e==="/api/v3/toolbar/index"&&(' + enabled + ')("accelerator")?' +
-          request + '.then(' + filterTools + '):' + handler + ')';
-      }
-    }
-    js = js.replace(target, () => params + '=>' + marker + version + ' */(' +
-      adSource + ')(e,t)??' + handler);
-    if (legacy) {
-      const call = 'this._buildAdBoxNode(),';
-      assert(js.split(call).length === 2 && js.includes('newGuildLeftTop'), '横幅布局已变更');
-      js = js.replace(call, '');
-    }
-    if (version >= 3) js = quietNavigation(js, chunk);
+    assert(!js.includes('/* KOOK-Quiet'), '检测到补丁标记，请检查原始备份');
+    if (['index', '9383', '1422', 'toolbar'].includes(chunk)) js = patchRequests(js, chunk);
+    js = patchInterface(js, chunk);
     new Script(js, { filename: entry.key });
     entry.bytes = Buffer.from(js);
     changed.add(chunk);
   }
-  assert.equal(changed.size, version >= 3 ? 7 : 4, 'KOOK 资源已更新，未写入。请重新适配。');
+  assert.equal(changed.size, 7, 'KOOK 资源已更新，未写入。请重新适配。');
   let offset = 0;
   for (const { item, bytes } of entries) {
     item.offset = String(offset);
@@ -196,17 +193,18 @@ function update(file, action) {
   const original = fs.existsSync(backup) ? fs.readFileSync(backup) : current;
   const installed = !current.equals(original);
   if (action === 'restore' && !installed) {
-    assert(!current.includes(marker), '缺少原始备份，无法恢复');
+    assert(!current.includes('/* KOOK-Quiet'), '缺少原始备份，无法恢复');
     return console.log('当前为原版');
   }
   const modified = patch(original);
   const latest = current.equals(modified);
   if (installed && !latest) {
-    const previous = [3,2,1].find(n => current.includes(marker + n + ' */'));
-    assert(previous, '未识别的补丁版本，请检查备份');
-    assert(current.equals(patch(original, previous)), '当前文件与备份不匹配，已停止，未覆盖任何文件');
+    // 允许已核验的原版与现有补丁成对迁移。仅有标记或单独替换备份均不通过。
+    const pair = createHash('sha256').update(original).update(current).digest('hex');
+    assert.equal(pair, 'ed945d8206ec250ea2b556c77b09df3a62425ec1e8b7e06bff196ce07859ddd1',
+      '当前文件与备份不匹配，已停止，未覆盖任何文件');
   }
-  console.log(file, latest ? '已应用 v4' : installed ? '已应用旧版，可升级' : '未应用', hash(current));
+  console.log(file, latest ? '已应用' : installed ? '等待更新' : '未应用', hash(current));
   if (action === 'status' || (action === 'apply' && latest)) return;
   const running = execFileSync('tasklist.exe', ['/FI','IMAGENAME eq KOOK.exe','/FO','CSV','/NH'],
     { windowsHide: true }).toString();
@@ -239,4 +237,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { update, parseAsar, quietAds };
+module.exports = { update, parseAsar, quietAds, filterVoiceOffers };
