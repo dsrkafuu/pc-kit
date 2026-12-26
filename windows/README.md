@@ -2,6 +2,10 @@
 
 [返回工具索引](../README.md) · [KOOK Quiet 安装、设置与恢复](kook-quiet/README.md)
 
+## 游戏工具
+
+[GEM Kit](games/gem/README.md) 管理《突击小队 2》的 AS64 单人成就副本和《地狱之门》的高分屏界面。两款游戏可以分别应用和还原。
+
 ## PowerShell 脚本
 
 | 工具 | 用途 | 执行前检查 |

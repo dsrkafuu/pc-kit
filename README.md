@@ -13,6 +13,7 @@ A personal collection of scripts and utilities for everyday tasks on Windows and
 | 检查 Hyper-V、VBS 和内存完整性 | [虚拟化安全检查](windows/check-windows-virtualization-security.ps1) | — |
 | 清理重复且为空的注册表类项 | [注册表清理](windows/context-menu-encoding-fix.ps1) | — |
 | 隐藏 KOOK 推广并管理净化设置 | [KOOK Quiet 安装与恢复](windows/kook-quiet/README.md) | — |
+| 突击小队 2 单人成就与地狱之门高分屏 | [GEM Kit](windows/games/gem/README.md) | — |
 
 ## 先预览缓存
 
