@@ -7,6 +7,8 @@ namespace GemKit;
 
 internal static class SteamGames
 {
+    internal const int AssaultId = 244450;
+    internal const int GatesId = 400750;
     internal const string AssaultExe = "as64.exe";
     internal const string GatesExe = @"binaries\x64\call_to_arms.exe";
 
@@ -48,14 +50,26 @@ internal static class SteamGames
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
 
+    internal static bool Registered(int id, string folder) =>
+        string.Equals(Find(id), folder, StringComparison.OrdinalIgnoreCase);
+
+    internal static ProcessStartInfo SteamLaunch(int id, string folder, string executable)
+    {
+        if (!Registered(id, folder) || !File.Exists(Path.Combine(folder, executable)))
+            throw new IOException("请检查 Steam 登记的游戏目录和原版程序，未切换补丁。");
+        return new ProcessStartInfo($"steam://rungameid/{id}") { UseShellExecute = true };
+    }
+
+    internal static bool IsRunning(string name)
+    {
+        var processes = Process.GetProcessesByName(name);
+        foreach (var process in processes) process.Dispose();
+        return processes.Length != 0;
+    }
+
     internal static void RequireIdle(params string[] names)
     {
-        foreach (var name in names)
-        {
-            var processes = Process.GetProcessesByName(name);
-            foreach (var process in processes) process.Dispose();
-            if (processes.Length != 0) throw new InvalidOperationException("请先退出对应的游戏和地图编辑器。");
-        }
+        if (names.Any(IsRunning)) throw new InvalidOperationException("请先退出对应的游戏和地图编辑器。");
     }
 
     internal static FileState Identify(string path, string expected)

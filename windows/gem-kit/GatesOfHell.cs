@@ -88,10 +88,21 @@ internal sealed class GatesOfHell(string folder)
         File.Delete(Config);
     }
 
-    internal void Play()
+    internal ProcessStartInfo PrepareSinglePlayer()
     {
-        CheckTarget();
-        if (State == ScaleState.Incomplete) throw new IOException("请先修复或还原高分屏组件。");
-        Process.Start(new ProcessStartInfo("steam://rungameid/400750") { UseShellExecute = true })?.Dispose();
+        var launch = SteamLaunch(GatesId, folder, GatesExe);
+        Apply();
+        if (State != ScaleState.Installed)
+            throw new IOException("高分屏组件校验失败，已取消启动。");
+        return launch;
+    }
+
+    internal ProcessStartInfo PrepareMultiplayer()
+    {
+        var launch = SteamLaunch(GatesId, folder, GatesExe);
+        Restore();
+        if (State != ScaleState.Absent)
+            throw new IOException("高分屏组件未完全还原，已取消启动。");
+        return launch;
     }
 }

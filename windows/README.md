@@ -4,7 +4,7 @@
 
 ## 游戏工具
 
-[GEM Kit](games/gem/README.md) 管理《突击小队 2》的 AS64 单人成就副本和《地狱之门》的高分屏界面。两款游戏可以分别应用和还原。
+[GEM Kit](gem-kit/README.md) 管理《突击小队 2》的 AS64 单人成就副本和《地狱之门》的高分屏界面。单机启动自动应用补丁，联机启动先还原再通过 Steam 启动。
 
 ## PowerShell 脚本
 

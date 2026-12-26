@@ -8,7 +8,7 @@ $vendor = New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 've
 $module = Join-Path $vendor.FullName 'ui4k.bin'
 if ($Archive -or !(Test-Path -LiteralPath $module) -or (Get-FileHash -LiteralPath $module).Hash -ne $dllHash) {
     if (!$Archive) {
-        $tempDir = New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot '../../../.temp/gem-kit')
+        $tempDir = New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot '../../.temp/gem-kit')
         $Archive = Join-Path $tempDir.FullName 'ui4k-v2.0.zip'
         Invoke-WebRequest -Uri $source -OutFile $Archive
     }

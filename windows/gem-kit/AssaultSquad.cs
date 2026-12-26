@@ -35,7 +35,7 @@ internal sealed class AssaultSquad(string folder)
 
     internal void Apply()
     {
-        RequireIdle("as64", "as64_sp", "as64_ed", "mowas_2");
+        RequireIdle("as64", "as64_sp", "as64_ed", "mowas_2", "mowas_2_ed");
         RequireVersion();
         switch (CopyState)
         {
@@ -52,7 +52,7 @@ internal sealed class AssaultSquad(string folder)
 
     internal void Restore()
     {
-        RequireIdle("as64", "as64_sp", "as64_ed", "mowas_2");
+        RequireIdle("as64", "as64_sp", "as64_ed", "mowas_2", "mowas_2_ed");
         // Restoration also works after the launcher updates or removes the original.
         switch (CopyState)
         {
@@ -62,20 +62,27 @@ internal sealed class AssaultSquad(string folder)
         }
     }
 
-    internal void Play()
+    internal ProcessStartInfo PrepareSinglePlayer()
     {
-        RequireIdle("as64", "as64_sp", "as64_ed", "mowas_2");
-        RequireVersion();
-        if (CopyState != FileState.Verified)
-            throw new InvalidOperationException("未找到已验证的单人副本，请先应用补丁。");
         if (!File.Exists(Path.Combine(Folder, "steam_api64.dll")) ||
             !File.Exists(Path.Combine(Folder, "as64", "core", "localization", "as64", "english.lng")))
             throw new IOException("游戏目录不完整，请用 AS64 Launcher 修复。");
-        using var child = Process.Start(new ProcessStartInfo(Single, "-noUpdate")
+        Apply();
+        if (CopyState != FileState.Verified)
+            throw new IOException("单人副本校验失败，已取消启动。");
+        return new ProcessStartInfo(Single, "-noUpdate")
         {
             WorkingDirectory = Folder,
             UseShellExecute = false
-        });
-        if (child == null) throw new IOException("无法启动单人副本。");
+        };
+    }
+
+    internal ProcessStartInfo PrepareMultiplayer()
+    {
+        var launch = SteamLaunch(AssaultId, folder, "mowas_2.exe");
+        Restore();
+        if (CopyState != FileState.Missing)
+            throw new IOException("单人副本还原失败，已取消启动。");
+        return launch;
     }
 }
