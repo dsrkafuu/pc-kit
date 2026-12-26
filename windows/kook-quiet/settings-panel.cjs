@@ -19,7 +19,7 @@ function filterTools(result) {
 }
 
 /**
- * @typedef {[key: string, label: string, selector: string]} PanelOption
+ * @typedef {[key: string, label: string, selector: string, detail?: string]} PanelOption
  * @typedef {{ stopPropagation(): void }} PanelEvent
  * @typedef {{ onClick?: (e: PanelEvent) => void, onDoubleClick?: (e: PanelEvent) => void, [key: string]: unknown }} Props
  * @param {{
@@ -36,46 +36,46 @@ function createPanel(React, enabled) {
   /** @type {[string, PanelOption[]][]} */
   const groups = [
     ['广告与弹窗', [
-      ['splash', '开屏广告', ''],
-      ['banners', '频道横幅与房间轮播', ''],
-      ['roomAds', '进房和退频弹窗', ''],
-      ['serverPromo', '服务器活动推广', ''],
-      ['shopPopup', '商城自动弹窗', ''],
-      ['otherAds', '播放中心、表情、发现和点赞页广告', '']
+      ['splash', '跳过开屏广告', ''],
+      ['banners', '隐藏频道横幅和房间轮播', ''],
+      ['roomAds', '拦截进出房间弹窗', ''],
+      ['serverPromo', '隐藏服务器活动推广', ''],
+      ['shopPopup', '拦截商城自动弹窗', ''],
+      ['otherAds', '屏蔽其他页面广告', '', '播放中心、表情、发现和点赞列表']
     ]],
     ['发现与商城', [
-      ['discoverStart', '启动时自动打开发现', ''],
-      ['discoverTips', '发现菜单的推广提醒', ''],
-      ['shopBadge', '商城图标动画和红点', ''],
-      ['shopBubble', '商城入口的推广气泡', ''],
-      ['menuTips', '个人菜单的商城和会员提示', '']
+      ['discoverStart', '启动时跳过发现页', '', '直接进入在线好友页，仍可手动打开发现'],
+      ['discoverTips', '隐藏发现页推广提醒', ''],
+      ['shopBadge', '隐藏商城红点和动画', ''],
+      ['shopBubble', '隐藏商城推广气泡', ''],
+      ['menuTips', '隐藏个人菜单推广', '', '商城、会员和服务器助力提示']
     ]],
     ['组队与小游戏', [
-      ['teamTools', '标题栏组队工具', ''],
-      ['recruit', '成员列表的组队招募', '.team-summary'],
-      ['invite', '频道组队倒计时', '.team-channel-hint'],
-      ['games', '语音麦位的小游戏推荐', [
+      ['teamTools', '隐藏标题栏组队工具', ''],
+      ['recruit', '隐藏成员列表招募卡片', '.team-summary'],
+      ['invite', '隐藏组队邀请倒计时', '.team-channel-hint'],
+      ['games', '隐藏麦位小游戏推荐', [
         '.voice-mini-game-card:is(.is-guide,.is-preview)',
         '.flex-host-item:has(> .voice-mini-game-card:is(.is-guide,.is-preview))',
         '.stage-row:has(> .flex-host-item > .voice-mini-game-card:is(.is-guide,.is-preview)):not(:has(> .flex-host-item > :not(.voice-mini-game-card.is-guide,.voice-mini-game-card.is-preview)))'
       ].join(',')],
-      ['gameButtons', '聊天和语音栏的小游戏入口', '.mini-game-entry']
+      ['gameButtons', '隐藏小游戏入口', '.mini-game-entry', '聊天栏和语音栏']
     ]],
     ['语音与推广', [
-      ['voiceOffers', '语音面板未领取的游戏推广任务', ''],
-      ['upsell', '分享画面、直播和语音升级提示',
-        '.ssd-upgrade-entry,.buff-hq-tooltip__cta,.golive-self-upgrade-icon,[data-for="audience-box-tooltip"]:has(> .golive-self-upgrade-icon)'],
-      ['accelerator', '加速器推广和工具入口', [
+      ['voiceOffers', '隐藏语音面板推广任务', '', '仅隐藏未领取的任务，不影响进度和领奖'],
+      ['upsell', '隐藏升级提示',
+        '.ssd-upgrade-entry,.buff-hq-tooltip__cta,.golive-self-upgrade-icon,[data-for="audience-box-tooltip"]:has(> .golive-self-upgrade-icon)', '屏幕分享、直播和语音'],
+      ['accelerator', '隐藏加速器推广和入口', [
         '.user-setting-menu-list .menu-inner-button',
         '.user-setting-mf-panel:has(> .user-setting-mf-toolbox-form .app-tool-item .app-tool-logo > svg[viewBox="0 0 48 48"])',
         '.bar-kook-booster', '.tool-item:has(> img[src*="toolitem-xunyou-"])',
         '.panel-tool-item:has(img[src*="tool-panel-xunyou-"])'
       ].join(',')],
-      ['recorder', '录音面板横幅', '.recording-ctrl-panel-banner']
+      ['recorder', '隐藏录音面板横幅', '.recording-ctrl-panel-banner']
     ]],
     ['声音与特效', [
-      ['orders', '陪玩订单提示音', ''],
-      ['gifts', '送礼动画', '.gift-canvas,.gift-play-item,.radio-guild-gift-canvas']
+      ['orders', '静音陪玩订单提醒', '', '不影响消息和进出频道提示音'],
+      ['gifts', '隐藏送礼动画', '.gift-canvas,.gift-play-item,.radio-guild-gift-canvas', '保留礼物文字消息']
     ]]
   ];
   const rows = groups.flatMap(group => group[1]);
@@ -109,6 +109,7 @@ function createPanel(React, enabled) {
     #kq-panel .kq-body{padding:0 0 4px}
     #kq-panel .kq-body[hidden]{display:none}
     #kq-panel [role=switch]{width:100%;justify-content:space-between;padding:8px 10px 8px 26px}
+    #kq-panel [role=switch] small{display:block;margin-top:2px;white-space:normal}
     #kq-panel footer{padding:11px 18px;border-top:1px solid var(--kq-line);background:var(--kq-bg)}
     #kq-panel i{flex:none;width:30px;height:17px;border-radius:12px;background:rgba(128,137,153,.46)}
     #kq-panel i::after{content:"";display:block;background:#fff;width:13px;height:13px;
@@ -142,12 +143,12 @@ function createPanel(React, enabled) {
           localStorage.setItem('kook-quiet.' + key, next ? 'on' : 'off');
           updated[key] = next;
         }
-        if (keys.includes('discoverStart')) setNote('已保存。启动页面在下次打开 KOOK 时更新。');
+        if (keys.includes('discoverStart')) setNote('已保存，下次启动 KOOK 时生效。');
         else if (keys.some(key => ['teamTools','shopBadge','shopBubble','menuTips','discoverTips','banners','accelerator'].includes(key)))
-          setNote('已保存。已有入口和提醒可能需要重启 KOOK 才会刷新。');
+          setNote('已保存，部分入口和提醒重启 KOOK 后更新。');
         else if (keys.some(key => ['splash','roomAds','serverPromo','shopPopup','otherAds','voiceOffers'].includes(key)))
-          setNote('已保存。下次加载对应内容时生效。');
-        else setNote('已保存，设置已生效。');
+          setNote('已保存，下次加载时生效。');
+        else setNote('已保存并生效。');
       } catch { setNote('部分设置未保存，请检查本机存储。'); }
       setFlags(updated);
     }
@@ -167,30 +168,30 @@ function createPanel(React, enabled) {
       h('div', { id:'kq-panel', ref:panel, popover:'auto', role:'dialog', 'aria-label':'净化设置',
         onClick:e => e.stopPropagation(), onDoubleClick:e => e.stopPropagation() },
         h('header', null, h('strong',null,'净化设置'),
-          h('small',null,'已开启 ' + rows.filter(([key]) => flags[key]).length + ' / ' + rows.length),
+          h('small',null,'已启用 ' + rows.filter(([key]) => flags[key]).length + ' 项屏蔽规则'),
           h('button', { type:'button', 'aria-label':'关闭净化设置',
             onClick:() => { panel.current.hidePopover(); trigger.current.focus(); } }, '×')),
         ...groups.map(([heading, items], index) => {
           const count = items.filter(([key]) => flags[key]).length;
           const all = count === items.length;
           const id = 'kq-group-' + index;
-          const batch = all ? '全关' : '全开';
+          const batch = all ? '取消屏蔽' : '全部屏蔽';
           return h('section', { key:heading },
             h('div', {className:'kq-group'},
               h('button', { type:'button',className:'kq-heading','aria-controls':id,
                 'aria-expanded':expanded === index, onClick:() => setExpanded(expanded === index ? -1 : index) },
-                heading, h('small',null,count + ' / ' + items.length)),
-              h('button', { type:'button',className:'kq-batch','aria-label':heading + batch,
+                heading, h('small',null,'已屏蔽 ' + count + ' / ' + items.length)),
+              h('button', { type:'button',className:'kq-batch','aria-label':batch + '（' + heading + '）',
                 onClick:() => change(items, !all) }, batch)),
             h('div',{id,className:'kq-body',hidden:expanded !== index},
               ...items.map(item => {
-                const [key, label] = item;
+                const [key, label,, detail] = item;
                 return h('button', { type:'button', key, role:'switch', 'data-key':key,
                   'aria-checked':flags[key], onClick:() => change([item], !flags[key]) },
-                  label, h('i', {'aria-hidden':true}));
+                  h('span', null, label, detail && h('small',null,detail)), h('i', {'aria-hidden':true}));
               })));
         }),
-        h('footer', { 'aria-live':'polite' }, note || '开启即屏蔽对应内容，设置自动保存在本机。')),
+        h('footer', { 'aria-live':'polite' }, note || '打开开关即可屏蔽，关闭后恢复 KOOK 默认行为。')),
       h('button', { id:'kq-trigger', ref:trigger, type:'button', className:'win-title-bar-icon',
         title:'净化设置', 'aria-label':'净化设置', 'aria-controls':'kq-panel', 'aria-haspopup':'dialog',
         'aria-expanded':false, onClick:open },

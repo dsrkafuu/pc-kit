@@ -201,8 +201,11 @@ function update(file, action) {
   if (installed && !latest) {
     // 允许已核验的原版与现有补丁成对迁移。仅有标记或单独替换备份均不通过。
     const pair = createHash('sha256').update(original).update(current).digest('hex');
-    assert.equal(pair, 'ed945d8206ec250ea2b556c77b09df3a62425ec1e8b7e06bff196ce07859ddd1',
-      '当前文件与备份不匹配，已停止，未覆盖任何文件');
+    const verifiedPairs = [
+      'ed945d8206ec250ea2b556c77b09df3a62425ec1e8b7e06bff196ce07859ddd1',
+      '332c34a077a0db2e81677a8f709f29bedf64495c32a1b1b766abf0f0bf351c98',
+    ];
+    assert(verifiedPairs.includes(pair), '当前文件与备份不匹配，已停止，未覆盖任何文件');
   }
   console.log(file, latest ? '已应用' : installed ? '等待更新' : '未应用', hash(current));
   if (action === 'status' || (action === 'apply' && latest)) return;
