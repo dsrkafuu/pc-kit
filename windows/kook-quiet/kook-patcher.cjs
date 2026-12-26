@@ -1,13 +1,13 @@
 'use strict';
 
-// Node.js 22+ | node quiet.cjs status|apply|restore
+// Node.js 22+ | node kook-patcher.cjs status|apply|restore
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { Script } = require('node:vm');
 const assert = require('node:assert/strict');
-const { createPanel, enabled, filterTools } = require('./panel.cjs');
+const { createPanel, enabled, filterTools } = require('./settings-panel.cjs');
 
 /** @param {Buffer} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -190,7 +190,7 @@ function patch(data, version = 4) {
 
 /** @param {string} file @param {string} action */
 function update(file, action) {
-  assert(['apply','status','restore'].includes(action), '用法: node quiet.cjs status|apply|restore');
+  assert(['apply','status','restore'].includes(action), '用法: node kook-patcher.cjs status|apply|restore');
   const backup = file + '.quiet-original';
   const current = fs.readFileSync(file);
   const original = fs.existsSync(backup) ? fs.readFileSync(backup) : current;

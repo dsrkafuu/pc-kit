@@ -12,20 +12,20 @@
 - 推广与升级：分享画面、直播和语音的升级引导、加速器推广入口、录音面板横幅。保留实际分享和录音控制。工具栏缓存的加速器入口在重新加载列表或重启 KOOK 后更新。
 - 声音与特效：陪玩订单的两种提示音、送礼动画。普通消息、进出频道提示音、礼物文字与个人装扮仍保留。
 
-维护补丁时请将 `panel.cjs` 和 `quiet.cjs` 保留在同一目录。安装后面板随客户端加载，无需单独运行。
+维护补丁时请将 `settings-panel.cjs` 和 `kook-patcher.cjs` 保留在同一目录。安装后面板随客户端加载，无需单独运行。
 
 ## 查看补丁状态
 
 在本目录用 PowerShell 运行以下命令。检查时可以保持 KOOK 运行。
 
 ```powershell
-& "$env:USERPROFILE\AppData\Local\mise\installs\node\24\node.exe" .\quiet.cjs status
+& "$env:USERPROFILE\AppData\Local\mise\installs\node\24\node.exe" .\kook-patcher.cjs status
 ```
 
 ## 应用和恢复
 
 1. 从系统托盘退出 KOOK，确认语音和录制已经结束。
-2. 双击 `Apply.cmd` 应用，或双击 `Restore.cmd` 恢复。
+2. 双击 `apply-patch.cmd` 应用，或双击 `restore-original.cmd` 恢复。
 3. 看到成功提示后重新打开 KOOK。
 
 脚本使用本机 mise 安装的 Node.js 24，自动选择 `%USERPROFILE%\AppData\Local\KOOK` 中版本号最高的安装目录。原始备份为该版本下的 `resources\app.asar.quiet-original`。恢复后保留备份。不要跨版本复制资源包。
@@ -38,4 +38,4 @@ v2 还会过滤语音面板游戏卡片上方未领取的推广任务，保留�
 
 v3 默认进入好友在线页，隐藏标题栏的组队工具。发现和商城仍可点击，活动链接、商城福利、抽奖、背包和个性装扮仍可使用。关闭商城入口的自动推广气泡、动画和红点，以及发现菜单的推广标签。保留通知中心和聊天未读提醒。
 
-KOOK 升级可能替换补丁。可在退出后重新运行 `Apply.cmd`。若提示资源结构变化或备份不匹配，脚本会停止，请不要强行覆盖。新广告位和服务端下发的新组件可能需要更新规则。
+KOOK 升级可能替换补丁。可在退出后重新运行 `apply-patch.cmd`。若提示资源结构变化或备份不匹配，脚本会停止，请不要强行覆盖。新广告位和服务端下发的新组件可能需要更新规则。
