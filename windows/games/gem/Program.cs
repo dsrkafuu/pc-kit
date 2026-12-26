@@ -25,7 +25,7 @@ internal sealed class MainWindow : Form
         Text = "GEM Kit";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(648, 322);
+        ClientSize = new Size(576, 322);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -46,12 +46,12 @@ internal sealed class MainWindow : Form
 
         var notice = new Label
         {
-            Text = "联机前请使用原版 AS64，并还原地狱之门的高分屏组件。",
-            Bounds = new Rectangle(12, 258, 624, 22), TextAlign = ContentAlignment.MiddleLeft
+            Text = "多人游戏请用原版《突击小队 2》。《地狱之门》联机前请先还原高分屏组件。",
+            Bounds = new Rectangle(12, 258, 552, 22), TextAlign = ContentAlignment.MiddleLeft
         };
         var license = CreateButton("组件与许可...", 12, 287, 100);
-        var refresh = CreateButton("重新检测", 470, 287, 80);
-        var close = CreateButton("关闭", 556, 287, 80);
+        var refresh = CreateButton("重新检测", 398, 287, 80);
+        var close = CreateButton("关闭", 484, 287, 80);
         license.Click += (_, _) => ShowLicense();
         refresh.Click += (_, _) => Scan();
         close.Click += (_, _) => Close();
@@ -131,7 +131,7 @@ internal sealed class MainWindow : Form
                     gates.ShowState("未启用", "4K 屏建议选择 3840 × 2160，界面缩放 2 倍。", apply: true, play: registered);
                     break;
                 case ScaleState.Installed:
-                    gates.ShowState("已启用", "请在「选项 → 视频 → 分辨率」中选择 3840 × 2160 ×2。", restore: true, play: registered);
+                    gates.ShowState("已启用（建议仅限单机）", "在视频选项中选择 3840 × 2160 ×2。", restore: true, play: registered);
                     break;
                 case ScaleState.Incomplete:
                     gates.Apply.Text = "修复组件";
@@ -161,17 +161,17 @@ internal sealed class GamePanel : GroupBox
     {
         SuspendLayout();
         Text = title;
-        Bounds = new Rectangle(12, top, 624, 118);
-        location = new TextBox { ReadOnly = true, Bounds = new Rectangle(76, 24, 452, 23) };
-        SelectPath = MainWindow.CreateButton("选择目录...", 534, 23, 78);
+        Bounds = new Rectangle(12, top, 552, 118);
+        location = new TextBox { ReadOnly = true, Bounds = new Rectangle(76, 24, 380, 23) };
+        SelectPath = MainWindow.CreateButton("选择目录...", 462, 23, 78);
         status = new Label
         {
-            Bounds = new Rectangle(76, 50, 536, 31), AutoEllipsis = true,
+            Bounds = new Rectangle(76, 50, 464, 31), AutoEllipsis = true,
             UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft
         };
-        Apply = MainWindow.CreateButton(action, 306, 82, 88);
-        Restore = MainWindow.CreateButton("一键还原", 400, 82, 88);
-        Play = MainWindow.CreateButton(launch, 494, 82, 118);
+        Apply = MainWindow.CreateButton(action, 234, 82, 88);
+        Restore = MainWindow.CreateButton("一键还原", 328, 82, 88);
+        Play = MainWindow.CreateButton(launch, 422, 82, 118);
         Controls.AddRange([FieldLabel("游戏目录", 23, 25), location, SelectPath,
             FieldLabel("当前状态", 50, 31), status, Apply, Restore, Play]);
         ResumeLayout(false);

@@ -23,10 +23,11 @@ internal static class SteamGames
             try { path = Registry.GetValue(key, value, null) as string; }
             catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException) { continue; }
             if (path == null || !Directory.Exists(path)) continue;
-            roots.Add(Path.GetFullPath(path));
+            // SteamPath is often lowercase. Keep the spelling from libraryfolders.vdf when deduplicating.
             foreach (Match entry in Regex.Matches(Read(Path.Combine(path, @"steamapps\libraryfolders.vdf")),
                          "\"path\"\\s+\"([^\"]+)\""))
                 roots.Add(entry.Groups[1].Value.Replace(@"\\", @"\"));
+            roots.Add(Path.GetFullPath(path));
         }
         foreach (var root in roots)
         {
