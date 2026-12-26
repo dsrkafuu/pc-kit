@@ -18,8 +18,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
-const defaultApps = ['Codex', 'Antigravity', 'VSCode'] as const;
-const apps = [...defaultApps, 'Claude'] as const;
+const apps = ['ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode'] as const;
 type App = (typeof apps)[number];
 type Target = { app: App; path: string; kind: 'directory' | 'file'; stale?: boolean };
 type Entry = { path: string; info: Stats };
@@ -29,6 +28,7 @@ const appNames = new Map<string, App>([
   ...apps.map((app) => [app.toLowerCase(), app] as const),
   ['agy', 'Antigravity'],
   ['copilot', 'VSCode'],
+  ['vscodecopilot', 'VSCode'],
 ]);
 
 const browserCaches = [
@@ -47,11 +47,10 @@ const uid = process.getuid?.();
 
 const help = `用法：bun cleanup-ai-app-cache.ts [选项]
 
-默认扫描当前 macOS 用户的 Codex、Antigravity（含 agy）和 VS Code（含 Copilot）。
-Claude 可用 --app Claude 单独选择，或和其他应用一起选择。
+默认扫描 ChatGPT、Codex、VS Code（含 Copilot）、Google Antigravity 和 OpenCode。
 默认列出缓存和诊断日志，应用退出后输入 y 确认清理。
 
-  --app <应用>                Codex、Antigravity（agy）、VSCode（copilot）、Claude
+  --app <应用>                ChatGPT、Codex、VSCode（copilot）、Antigravity（agy）、OpenCode
                               可重复或用逗号分隔
   --what-if, --dry-run         只预览
   --yes                       跳过交互确认，仍须退出选中的应用
@@ -74,7 +73,7 @@ function readOptions() {
     },
   });
   const selected = new Set<App>();
-  for (const name of (values.app ?? defaultApps).flatMap((value) => value.split(','))) {
+  for (const name of (values.app ?? apps).flatMap((value) => value.split(','))) {
     const app = appNames.get(name.trim().toLowerCase());
     if (!app)
       throw new Error(`未知应用 ${JSON.stringify(name)}，可选 ${[...appNames.keys()].join('、')}`);
@@ -162,18 +161,10 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
   const caches = join(library, 'Caches');
   const logs = join(library, 'Logs');
   const defaultCodexHome = join(userHome, '.codex');
-  const defaultClaudeHome = join(userHome, '.claude');
   const defaultCopilotHome = join(userHome, '.copilot');
   const codexHome = selected.has('Codex')
     ? absolutePath(process.env.CODEX_HOME || defaultCodexHome, userHome, 'CODEX_HOME')
     : defaultCodexHome;
-  const claudeHome = selected.has('Claude')
-    ? absolutePath(
-        process.env.CLAUDE_CONFIG_DIR || defaultClaudeHome,
-        userHome,
-        'CLAUDE_CONFIG_DIR',
-      )
-    : defaultClaudeHome;
   const copilotHome = selected.has('VSCode')
     ? absolutePath(process.env.COPILOT_HOME || defaultCopilotHome, userHome, 'COPILOT_HOME')
     : defaultCopilotHome;
@@ -207,10 +198,18 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
         '.tmp',
       ].map((name) => join(root, name)),
     ),
-    ...[defaultClaudeHome, claudeHome].flatMap((root) =>
-      ['projects', 'sessions', 'plugins', 'worktrees', 'settings.json', '.credentials.json'].map(
-        (name) => join(root, name),
-      ),
+    ...['brain', 'conversations', 'annotations', 'media_cas', 'plugin_data', 'bin'].map((name) =>
+      join(agyHome, name),
+    ),
+    ...['Code', 'Code - Insiders'].flatMap((name) =>
+      [
+        'agent-host',
+        'agentSessionData',
+        'User/workspaceStorage',
+        'User/History',
+        'User/globalStorage/emptyWindowChatSessions',
+        'Backups',
+      ].map((path) => join(support, name, path)),
     ),
     ...[defaultCopilotHome, copilotHome].flatMap((root) =>
       [
@@ -292,16 +291,39 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
     }
   }
 
-  if (selected.has('Claude')) {
-    for (const name of ['Claude', 'Claude-3p']) {
-      addElectron('Claude', join(support, name));
-      add('Claude', join(logs, name));
+  if (selected.has('ChatGPT')) {
+    // Native macOS client: only the URL cache payload, never its application support container.
+    add('ChatGPT', join(caches, 'com.openai.chat/fsCachedData'));
+    for (const base of [support, caches]) addElectron('ChatGPT', join(base, 'ChatGPT'));
+    add('ChatGPT', join(logs, 'com.openai.chat'));
+  }
+
+  if (selected.has('OpenCode')) {
+    const cacheRoot = absolutePath(
+      process.env.XDG_CACHE_HOME || join(userHome, '.cache'),
+      userHome,
+      'XDG_CACHE_HOME',
+    );
+    const dataRoot = absolutePath(
+      process.env.XDG_DATA_HOME || join(userHome, '.local/share'),
+      userHome,
+      'XDG_DATA_HOME',
+    );
+    const data = join(dataRoot, 'opencode');
+    for (const name of ['storage', 'snapshot', 'auth.json', 'opencode.db', 'bin']) {
+      protectedRoots.push(join(data, name));
     }
-    add('Claude', join(claudeHome, 'cache/model-catalog'));
-    add('Claude', join(claudeHome, 'cache/changelog.md'), 'file');
-    add('Claude', join(claudeHome, 'child-logs'));
-    for (const path of children(join(claudeHome, 'debug'), 'file', /\.(?:txt|log)$/)) {
-      add('Claude', path, 'file');
+    for (const base of [support, caches])
+      addElectron('OpenCode', join(base, 'ai.opencode.desktop'));
+    for (const path of children(
+      join(cacheRoot, 'opencode'),
+      'file',
+      /^models\.json(?:\.\d+\.\d+\.tmp)?$/,
+    )) {
+      add('OpenCode', path, 'file');
+    }
+    for (const path of children(join(data, 'log'), 'file', /\.log(?:\.\d+)?$/)) {
+      add('OpenCode', path, 'file');
     }
   }
 
@@ -309,6 +331,7 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
     for (const name of ['Code', 'Code - Insiders']) {
       const root = join(support, name);
       addElectron('VSCode', root);
+      addElectron('VSCode', join(caches, name));
       add('VSCode', join(root, 'CachedData'));
       add('VSCode', join(root, 'CachedExtensionVSIXs'));
       const user = join(root, 'User');
@@ -349,6 +372,8 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
   if (selected.has('Antigravity')) {
     for (const name of ['Antigravity', 'Antigravity IDE']) {
       addElectron('Antigravity', join(support, name));
+      addElectron('Antigravity', join(caches, name));
+      add('Antigravity', join(support, name, 'logs'));
       add('Antigravity', join(logs, name));
     }
     add('Antigravity', join(agyHome, 'cache/marketplaces'));
@@ -451,7 +476,7 @@ function runningApps(
 ) {
   const processes = processTable('comm');
   const argumentsByPid =
-    selected.has('Claude') || selected.has('VSCode')
+    selected.has('OpenCode') || selected.has('VSCode')
       ? processTable('args')
       : new Map<number, string>();
   const running = new Map<App, number[]>();
@@ -471,10 +496,13 @@ function runningApps(
         /^(?:chatgpt|codex(?:-.+)?)$/.test(name) ||
         pathInside(executable, codexRuntimes) ||
         (codexPlugin && name !== 'extension-host' && !chromeExtensionHost),
-      Claude:
-        /\/Claude\.app\/Contents\//i.test(executable) ||
-        /^(?:claude|claude-code)$/.test(name) ||
-        /(?:\/|\s)@anthropic-ai\/claude-code(?:\/|\s|$)/.test(args),
+      ChatGPT:
+        /\/ChatGPT(?: Classic)?\.app\/Contents\//i.test(executable) ||
+        (!chromeExtensionHost && /^chatgpt(?:$|[ -]|helper)/.test(name)),
+      OpenCode:
+        /\/OpenCode\.app\/Contents\//i.test(executable) ||
+        /^opencode(?:$|[ -])/.test(name) ||
+        /(?:\/|\s)opencode-ai\/bin\/opencode(?:\s|$)/.test(args),
       VSCode:
         /\/Visual Studio Code(?: - Insiders)?\.app\/Contents\//i.test(executable) ||
         /^(?:code(?: - insiders)?|(?:github-)?copilot(?:-.+)?)$/.test(name) ||

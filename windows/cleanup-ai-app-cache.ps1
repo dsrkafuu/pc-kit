@@ -3,10 +3,8 @@
   Previews and removes rebuildable caches from supported AI applications.
 
 .DESCRIPTION
-  Scans known cache locations for Codex, official DeepSeek Harness Desktop, and
-  VS Code Copilot (including .copilot logs) under
-  the current Windows user profile, application containers, runtime cache, and
-  temporary folder.
+  Scans caches and diagnostic logs for ChatGPT, Codex, VS Code with Copilot,
+  Google Antigravity and OpenCode under the current Windows profile.
   All supported applications are selected by default. Use -App to limit the
   cleanup to one or more applications.
 
@@ -23,7 +21,7 @@
   visibility. Packaged and unpackaged Codex data locations are both checked.
 
 .PARAMETER App
-  Selects Codex, DSH, or VSCodeCopilot. Values can be passed as an array or a
+  Selects ChatGPT, Codex, VSCode, Antigravity or OpenCode. Values can be passed as an array or a
   comma-separated string. All three profiles are selected by default.
 
 .PARAMETER IncludePluginCaches
@@ -42,13 +40,12 @@
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -WhatIf
 
-  Displays Codex, DSH, and VS Code Copilot cache candidates without deleting
-  anything.
+  Displays candidates for all five applications without deleting anything.
 
 .EXAMPLE
-  .\cleanup-ai-app-cache.ps1 -App DSH -WhatIf
+  .\cleanup-ai-app-cache.ps1 -App ChatGPT,OpenCode -WhatIf
 
-  Displays only official DeepSeek Harness Desktop cache candidates.
+  Displays only ChatGPT and OpenCode cache candidates.
 
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -App Codex -IncludePluginCaches -WhatIf
@@ -56,9 +53,9 @@
   Includes stale plugin installation staging, preserving installed plugins.
 
 .EXAMPLE
-  .\cleanup-ai-app-cache.ps1 -App VSCodeCopilot -WhatIf
+  .\cleanup-ai-app-cache.ps1 -App VSCode -WhatIf
 
-  Displays Copilot embedding caches, diagnostic logs, and .copilot log files.
+  Displays VS Code caches, Copilot embedding caches, diagnostic logs, and .copilot log files.
 
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -App Codex -IncludeRuntimeCaches -WhatIf
@@ -80,7 +77,7 @@
 #requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
-  [string[]]$App = @('Codex', 'DSH', 'VSCodeCopilot'),
+  [string[]]$App = @('ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode'),
   [switch]$IncludePluginCaches,
   [switch]$IncludeRuntimeCaches,
   [switch]$Yes
@@ -247,16 +244,22 @@ function Get-RunningAiProcess {
         }
       }
 
-      if ($SelectedApp -contains 'DSH') {
-        if ($process.ProcessName -match '^(DeepSeek Harness|dsh)$') {
-          $isMatch = $true
-        }
-        elseif ($processPath -and $processPath.StartsWith($script:DSHInstallRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-          $isMatch = $true
-        }
+      if ($SelectedApp -contains 'ChatGPT' -and $process.ProcessName -match '^ChatGPT(?:$|[ -])' -and
+          $processPath -notmatch '\\OpenAI\.Codex_[^\\]+\\') {
+        $isMatch = $true
+      }
+      if ($SelectedApp -contains 'Antigravity' -and (
+          $process.ProcessName -match '^(?:agy$|antigravity(?:$|[ -]))' -or
+          $processPath -match '\\(?:\.gemini\\antigravity(?:-cli)?|Antigravity(?: IDE)?)\\')) {
+        $isMatch = $true
+      }
+      if ($SelectedApp -contains 'OpenCode' -and (
+          $process.ProcessName -match '^opencode(?:$|[ -])' -or
+          $processPath -match '\\ai\.opencode\.desktop\\')) {
+        $isMatch = $true
       }
 
-      if ($SelectedApp -contains 'VSCodeCopilot') {
+      if ($SelectedApp -contains 'VSCode') {
         # Shared .copilot logs may also be written by a standalone CLI or Insiders.
         if ($process.ProcessName -match '^(Code(?: - Insiders)?|copilot(?:-.*)?|github-copilot.*)$') {
           $isMatch = $true
@@ -307,7 +310,8 @@ function Assert-SafeTarget {
       throw "Refusing to remove a path overlapping protected state: $candidate ($protected)"
     }
   }
-  if ([IO.Path]::GetFileName($candidate) -match '(?i)(?:\.(?:sqlite\d*|vscdb)(?:[.-].*)?$|^(?:state(?:_\d+)?|session-store|agent-host)\.db(?:[.-].*)?$)') {
+  $gpuCache = $candidate -match '\\GPUPersistentCache\\(?:GPUCache|GraphiteDawnCache|DawnGraphiteCache|DawnWebGPUCache|GrShaderCache)\\[^\\]+\\cache\.db(?:-(?:wal|shm|journal))?$'
+  if (-not $gpuCache -and [IO.Path]::GetFileName($candidate) -match '\.(?:db|sqlite\d*|vscdb)(?:[.-].*)?$') {
     throw "Refusing to remove a state database: $candidate"
   }
 
@@ -350,8 +354,21 @@ function Get-BrowserCacheTargets {
   param([string]$Application, [string]$Root)
 
   foreach ($name in @('Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache',
-      'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache', 'GPUPersistentCache')) {
+      'DawnWebGPUCache', 'GraphiteDawnCache', 'GrShaderCache', 'ShaderCache', 'GPUPersistentCache')) {
     @{ App = $Application; Path = (Join-Path $Root $name); Label = "browser $name" }
+  }
+}
+
+function Get-DesktopCacheTargets {
+  param([string]$Application, [string]$Root)
+
+  Get-BrowserCacheTargets -Application $Application -Root $Root
+  foreach ($name in @('Crashpad', 'sentry')) {
+    @{ App = $Application; Path = (Join-Path $Root $name); Label = 'crash diagnostics' }
+  }
+  $partitions = Join-Path $Root 'Partitions'
+  foreach ($profile in Get-ChildItem -LiteralPath $partitions -Directory -Force -ErrorAction SilentlyContinue) {
+    Get-BrowserCacheTargets -Application $Application -Root $profile.FullName
   }
 }
 
@@ -411,6 +428,9 @@ function Remove-CleanupTarget {
     $null = $failureDetails.Add(('{0}: {1}' -f $Target.Path, $_.Exception.Message))
   }
 
+  if ($item -and $item.PSIsContainer -and $Target.FileOnly) {
+    throw "Expected a regular file: $($Target.Path)"
+  }
   if ($item -and $item.PSIsContainer) {
     $files = @()
     $treeItems = @()
@@ -516,8 +536,12 @@ function Remove-CleanupTarget {
   }
 }
 
-$supportedApps = @('Codex', 'DSH', 'VSCodeCopilot')
-$requestedApps = @($App | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$supportedApps = @('ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode')
+$aliases = @{ copilot = 'VSCode'; VSCodeCopilot = 'VSCode'; agy = 'Antigravity' }
+$requestedApps = @($App | ForEach-Object { $_ -split ',' } | ForEach-Object {
+    $name = $_.Trim()
+    if ($aliases.ContainsKey($name)) { $aliases[$name] } elseif ($name) { $name }
+  })
 $unsupportedApps = @($requestedApps | Where-Object { $supportedApps -notcontains $_ } | Select-Object -Unique)
 if ($unsupportedApps.Count -gt 0) {
   throw "Unsupported application profile: $($unsupportedApps -join ', '). Supported values: $($supportedApps -join ', ')."
@@ -538,35 +562,39 @@ $script:CodexHome = if ($selectedApps -contains 'Codex') {
 }
 else { $null }
 $script:CodexSqliteRoots = @(if ($selectedApps -contains 'Codex') { Get-CodexSqliteRoots })
-$script:DSHDataRoot = if ($selectedApps -contains 'DSH') {
-  [IO.Path]::GetFullPath((Join-Path $env:APPDATA '@deepseek-ai\dsh-desktop')).TrimEnd('\')
+$chatRoots = @(if ($selectedApps -contains 'ChatGPT') {
+    Join-Path $env:APPDATA 'ChatGPT'
+    $packages = Join-Path $script:LocalAppDataRoot 'Packages'
+    Get-ChildItem -LiteralPath $packages -Directory -Filter 'OpenAI.ChatGPT-Desktop_*' -ErrorAction SilentlyContinue |
+      ForEach-Object { Join-Path $_.FullName 'LocalCache\Roaming\ChatGPT' }
+  })
+$codeRoots = @(if ($selectedApps -contains 'VSCode') {
+    Join-Path $env:APPDATA 'Code'
+    Join-Path $env:APPDATA 'Code - Insiders'
+  })
+$copilotCache = if ($selectedApps -contains 'VSCode') {
+  Get-AiAppHome 'COPILOT_CACHE_HOME' (Join-Path $script:LocalAppDataRoot 'copilot')
 }
-else { $null }
-$script:DSHHome = if ($selectedApps -contains 'DSH') {
-  Get-AiAppHome -EnvironmentVariable 'DSH_HOME' -DefaultPath (Join-Path $env:USERPROFILE '.dsh')
+$agyRoots = @(if ($selectedApps -contains 'Antigravity') {
+    Join-Path $env:APPDATA 'Antigravity'
+    Join-Path $env:APPDATA 'Antigravity IDE'
+  })
+$agyHome = Join-Path $env:USERPROFILE '.gemini\antigravity'
+$agyCliHome = Join-Path $env:USERPROFILE '.gemini\antigravity-cli'
+$openDesktop = Join-Path $env:APPDATA 'ai.opencode.desktop'
+if ($selectedApps -contains 'OpenCode') {
+  $openCache = Join-Path (Get-AiAppHome 'XDG_CACHE_HOME' (Join-Path $env:USERPROFILE '.cache')) 'opencode'
+  $openData = Join-Path (Get-AiAppHome 'XDG_DATA_HOME' (Join-Path $env:USERPROFILE '.local\share')) 'opencode'
 }
-else { $null }
-$script:DSHInstallRoot = if ($selectedApps -contains 'DSH') {
-  [IO.Path]::GetFullPath((Join-Path $script:LocalAppDataRoot 'Programs\DeepSeek Harness')).TrimEnd('\')
-}
-else { $null }
-$script:VSCodeRoot = if ($selectedApps -contains 'VSCodeCopilot') {
-  Join-Path $env:APPDATA 'Code'
-}
-else { $null }
-$script:VSCodeInstallRoot = if ($selectedApps -contains 'VSCodeCopilot') {
+$script:VSCodeInstallRoot = if ($selectedApps -contains 'VSCode') {
   Join-Path $script:LocalAppDataRoot 'Programs\Microsoft VS Code'
 }
 else { $null }
-$script:CopilotHome = if ($selectedApps -contains 'VSCodeCopilot') {
+$script:CopilotHome = if ($selectedApps -contains 'VSCode') {
   Get-AiAppHome -EnvironmentVariable 'COPILOT_HOME' -DefaultPath (Join-Path $env:USERPROFILE '.copilot')
 }
 else { $null }
 $script:CodexPackageRoots = @(if ($selectedApps -contains 'Codex') { Get-CodexPackageRoots })
-$script:DSHUpdaterRoot = if ($selectedApps -contains 'DSH') {
-  Join-Path $script:LocalAppDataRoot '@deepseek-aidsh-desktop-updater'
-}
-else { $null }
 $script:CodexRuntimeCacheRoot = if ($selectedApps -contains 'Codex') {
   [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.cache\codex-runtimes')).TrimEnd('\')
 }
@@ -593,15 +621,25 @@ $script:ApprovedRoots = @(
   $script:CodexRuntimeCacheRoot
   $script:CodexWebRoots
   $($script:CodexAppLogsRoots | ForEach-Object { Split-Path $_ -Parent })
-  $script:DSHDataRoot
-  $script:DSHUpdaterRoot
-  $script:VSCodeRoot
+  $chatRoots
+  $codeRoots
+  $copilotCache
+  $agyRoots
+  $(if ($selectedApps -contains 'Antigravity') { $agyHome; $agyCliHome })
+  $(if ($selectedApps -contains 'OpenCode') { $openDesktop; $openCache; $openData })
   $script:CopilotHome
   $script:CodexTempRoots
 ) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') }
 $script:ProtectedRoots = @(
   $script:CodexSqliteRoots
-  $script:DSHHome
+  $(foreach ($name in @('brain', 'conversations', 'annotations', 'media_cas', 'plugin_data', 'bin')) {
+      Join-Path $agyHome $name
+    })
+  $(if ($selectedApps -contains 'OpenCode') {
+      foreach ($name in @('storage', 'snapshot', 'auth.json', 'opencode.db', 'bin')) {
+        Join-Path $openData $name
+      }
+    })
   $(if ($script:CodexHome) {
       foreach ($name in @('sessions', 'archived_sessions', 'worktrees', 'attachments',
           'visualizations', 'browser', 'computer-use', 'memories', 'memories_v2',
@@ -611,8 +649,6 @@ $script:ProtectedRoots = @(
       }
     })
   $(if ($script:CodexRuntimeCacheRoot) { Join-Path $script:CodexRuntimeCacheRoot 'codex-primary-runtime' })
-  $(if ($script:DSHDataRoot) { Join-Path $script:DSHDataRoot 'desktop' })
-  $(if ($script:DSHUpdaterRoot) { Join-Path $script:DSHUpdaterRoot 'pending' })
   $(foreach ($webRoot in $script:CodexWebRoots) {
       foreach ($name in @('artifact-sessions', 'executor-plugins', 'storage-cache', 'windows-msix-updater')) {
         Join-Path $webRoot $name
@@ -625,10 +661,10 @@ $script:ProtectedRoots = @(
         Join-Path $script:CopilotHome $name
       }
     })
-  $(if ($script:VSCodeRoot) {
-      foreach ($name in @('agent-host', 'User\workspaceStorage', 'User\History',
+  $(foreach ($codeRoot in $codeRoots) {
+      foreach ($name in @('agent-host', 'agentSessionData', 'User\workspaceStorage', 'User\History',
           'User\globalStorage\emptyWindowChatSessions', 'Backups')) {
-        Join-Path $script:VSCodeRoot $name
+        Join-Path $codeRoot $name
       }
     })
 ) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') }
@@ -694,46 +730,71 @@ if ($selectedApps -contains 'Codex') {
   }
 }
 
-if ($selectedApps -contains 'DSH') {
-  $targetDefinitions += @(Get-BrowserCacheTargets -Application 'DSH' -Root $script:DSHDataRoot)
-  $targetDefinitions += @{ App = 'DSH'; Path = (Join-Path $script:DSHDataRoot 'logs'); Label = 'application logs' }
-  $targetDefinitions += @{ App = 'DSH'; Path = (Join-Path $script:DSHDataRoot 'Crashpad'); Label = 'crash reports' }
-  $installerLogRoot = Join-Path $script:DSHUpdaterRoot 'installer-logs'
-  $targetDefinitions += @(Get-ChildItem -LiteralPath $installerLogRoot -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^(?:extract|directory)-failure-[A-Za-z0-9_.-]+\.log$' } |
-    ForEach-Object { @{ App = 'DSH'; Path = $_.FullName; Label = 'installer diagnostic log' } })
+foreach ($root in $chatRoots) {
+  $targetDefinitions += @(Get-DesktopCacheTargets 'ChatGPT' $root)
 }
 
-if ($selectedApps -contains 'VSCodeCopilot') {
+if ($selectedApps -contains 'Antigravity') {
+  foreach ($root in $agyRoots) {
+    $targetDefinitions += @(Get-DesktopCacheTargets 'Antigravity' $root)
+    $targetDefinitions += @{ App = 'Antigravity'; Path = (Join-Path $root 'logs'); Label = 'application logs' }
+  }
+  foreach ($name in @('cache\marketplaces', 'crashes')) {
+    $targetDefinitions += @{ App = 'Antigravity'; Path = (Join-Path $agyHome $name); Label = $name }
+  }
+  $targetDefinitions += @{ App = 'Antigravity'; Path = (Join-Path $agyCliHome 'cache\CHANGELOG.md'); Label = 'CLI changelog'; FileOnly = $true }
+}
+
+if ($selectedApps -contains 'OpenCode') {
+  $targetDefinitions += @(Get-DesktopCacheTargets 'OpenCode' $openDesktop)
+  $targetDefinitions += @(Get-ChildItem -LiteralPath $openCache -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^models\.json(?:\.\d+\.\d+\.tmp)?$' } |
+    ForEach-Object { @{ App = 'OpenCode'; Path = $_.FullName; Label = 'model catalog cache'; FileOnly = $true } })
+  $targetDefinitions += @(Get-ChildItem -LiteralPath (Join-Path $openData 'log') -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '\.log(?:\.\d+)?$' } |
+    ForEach-Object { @{ App = 'OpenCode'; Path = $_.FullName; Label = 'diagnostic log'; FileOnly = $true } })
+}
+
+if ($selectedApps -contains 'VSCode') {
   # Never remove .copilot itself: it also owns history, worktrees, IDE locks,
   # installed plugins, credentials, and user configuration.
   $copilotLogRoot = Join-Path $script:CopilotHome 'logs'
   $targetDefinitions += @(Get-ChildItem -LiteralPath $copilotLogRoot -File -Force -Filter '*.log' -ErrorAction SilentlyContinue |
-    ForEach-Object { @{ App = 'VSCodeCopilot'; Path = $_.FullName; Label = 'shared .copilot diagnostic log' } })
-  $targetDefinitions += @{ App = 'VSCodeCopilot'; Path = (Join-Path $copilotLogRoot 'extensions'); Label = 'Copilot extension diagnostic logs' }
+    ForEach-Object { @{ App = 'VSCode'; Path = $_.FullName; Label = 'shared .copilot diagnostic log' } })
+  $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $copilotLogRoot 'extensions'); Label = 'Copilot extension diagnostic logs' }
 
-  $storageRoots = @((Join-Path $script:VSCodeRoot 'User\globalStorage\github.copilot-chat'))
-  $profileRoot = Join-Path $script:VSCodeRoot 'User\profiles'
+  foreach ($name in @('marketplaces', 'mcp-tools')) {
+    $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $copilotCache $name); Label = 'Copilot cache' }
+  }
+}
+
+foreach ($codeRoot in $codeRoots) {
+  $targetDefinitions += @(Get-DesktopCacheTargets 'VSCode' $codeRoot)
+  foreach ($name in @('CachedData', 'CachedExtensionVSIXs')) {
+    $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $codeRoot $name); Label = $name }
+  }
+  $storageRoots = @((Join-Path $codeRoot 'User\globalStorage\github.copilot-chat'))
+  $profileRoot = Join-Path $codeRoot 'User\profiles'
   $storageRoots += @(Get-ChildItem -LiteralPath $profileRoot -Directory -Force -ErrorAction SilentlyContinue |
     ForEach-Object { Join-Path $_.FullName 'globalStorage\github.copilot-chat' })
   foreach ($storageRoot in $storageRoots) {
     $targetDefinitions += @(Get-ChildItem -LiteralPath $storageRoot -File -Force -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -match '^(?:command|setting)Embeddings-[A-Za-z0-9_.-]+\.json$' } |
-      ForEach-Object { @{ App = 'VSCodeCopilot'; Path = $_.FullName; Label = 'Copilot embedding cache' } })
-    $targetDefinitions += @{ App = 'VSCodeCopilot'; Path = (Join-Path $storageRoot 'debug-logs'); Label = 'Copilot agent diagnostic logs' }
+      ForEach-Object { @{ App = 'VSCode'; Path = $_.FullName; Label = 'Copilot embedding cache' } })
+    $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $storageRoot 'debug-logs'); Label = 'Copilot agent diagnostic logs' }
   }
 
-  $codeLogRoot = Join-Path $script:VSCodeRoot 'logs'
+  $codeLogRoot = Join-Path $codeRoot 'logs'
   # Use a fixed layout instead of recursive wildcard discovery across user data.
   foreach ($logSession in Get-ChildItem -LiteralPath $codeLogRoot -Directory -Force -ErrorAction SilentlyContinue) {
     # The new core Agent Host owns diagnostic logs alongside extension logs.
     # Its state, installed SDKs and endpoint metadata live elsewhere and stay put.
     foreach ($name in @('agenthost.log', 'agentHostTelemetry.log')) {
-      $targetDefinitions += @{ App = 'VSCodeCopilot'; Path = (Join-Path $logSession.FullName $name); Label = 'VS Code Agent Host diagnostic log' }
+      $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $logSession.FullName $name); Label = 'VS Code Agent Host diagnostic log' }
     }
     foreach ($window in Get-ChildItem -LiteralPath $logSession.FullName -Directory -Filter 'window*' -Force -ErrorAction SilentlyContinue) {
-      $targetDefinitions += @{ App = 'VSCodeCopilot'; Path = (Join-Path $window.FullName 'exthost\GitHub.copilot-chat'); Label = 'VS Code Copilot diagnostic logs' }
-      $targetDefinitions += @{ App = 'VSCodeCopilot'; Path = (Join-Path $window.FullName 'exthost\GitHub.copilot'); Label = 'VS Code Copilot completion logs' }
+      $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $window.FullName 'exthost\GitHub.copilot-chat'); Label = 'VS Code Copilot diagnostic logs' }
+      $targetDefinitions += @{ App = 'VSCode'; Path = (Join-Path $window.FullName 'exthost\GitHub.copilot'); Label = 'VS Code Copilot completion logs' }
     }
   }
 }
@@ -744,6 +805,7 @@ $targets = @(foreach ($definition in $targetDefinitions) {
 
     try {
       Assert-SafeTarget -LiteralPath $definition.Path
+      if ($definition.ContainsKey('FileOnly') -and -not (Test-Path -LiteralPath $definition.Path -PathType Leaf)) { continue }
       $fullPath = [IO.Path]::GetFullPath($definition.Path)
       if (-not $seen.Add($fullPath)) { continue }
       $bytes = Get-ItemBytes -LiteralPath $fullPath
@@ -759,6 +821,7 @@ $targets = @(foreach ($definition in $targetDefinitions) {
       MB = [math]::Round($bytes / 1MB, 2)
       Bytes = $bytes
       Path = $fullPath
+      FileOnly = $definition.ContainsKey('FileOnly')
       StaleTree = ($definition.ContainsKey('StaleTree') -and $definition.StaleTree)
     }
   })
@@ -778,8 +841,8 @@ if ($selectedApps -contains 'Codex') {
 if ($script:IsAppContainer) {
   Write-Host "App-container preview: using user Local AppData at $($script:LocalAppDataRoot). Run actual cleanup in a normal PowerShell window."
 }
-Write-Host "Codex stale plugin installation staging included: $IncludePluginCaches"
-if ($selectedApps -contains 'VSCodeCopilot') { Write-Host "Copilot home (logs only): $($script:CopilotHome)" }
+if ($selectedApps -contains 'Codex') { Write-Host "Codex stale plugin installation staging included: $IncludePluginCaches" }
+if ($selectedApps -contains 'VSCode') { Write-Host "Copilot home (logs only): $($script:CopilotHome)" }
 Write-Host ''
 
 if ($targets.Count -eq 0) {
@@ -836,8 +899,8 @@ if ($selectedApps -contains 'Codex') {
     Write-CleanupLog "Codex SQLite locations (protected): $($script:CodexSqliteRoots -join ', ')"
   }
   Write-CleanupLog "Codex runtime installation staging included: $IncludeRuntimeCaches"
+  Write-CleanupLog "Codex stale plugin installation staging included: $IncludePluginCaches"
 }
-Write-CleanupLog "Codex stale plugin installation staging included: $IncludePluginCaches"
 
 foreach ($target in $targets) {
   Remove-CleanupTarget -Target $target

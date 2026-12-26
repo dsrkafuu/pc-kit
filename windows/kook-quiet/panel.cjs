@@ -1,11 +1,13 @@
 'use strict';
 
 // 下面的函数会以源码形式打包进客户端。只依赖传入的 React 和浏览器 API。
+/** @param {string} key */
 function enabled(key) {
   try { return localStorage.getItem('kook-quiet.' + key) !== 'off'; }
   catch { return true; }
 }
 
+/** @param {{data?: Record<string, unknown>}} result */
 function filterTools(result) {
   if (!result?.data) return result;
   const data = { ...result.data };
@@ -16,8 +18,22 @@ function filterTools(result) {
   return { ...result, data };
 }
 
+/**
+ * @typedef {[key: string, label: string, selector: string]} PanelOption
+ * @typedef {{ stopPropagation(): void }} PanelEvent
+ * @typedef {{ onClick?: (e: PanelEvent) => void, onDoubleClick?: (e: PanelEvent) => void, [key: string]: unknown }} Props
+ * @param {{
+ *   Fragment: symbol,
+ *   createElement: (tag: string | symbol, props: Props | null, ...children: unknown[]) => unknown,
+ *   useRef: (initial: null) => { current: HTMLElement },
+ *   useState: <T>(initial: T | (() => T)) => [T, (value: T) => void],
+ *   useEffect: (effect: () => () => void, deps: unknown[]) => void
+ * }} React
+ * @param {(key: string) => boolean} enabled
+ */
 function createPanel(React, enabled) {
   const h = React.createElement;
+  /** @type {[string, PanelOption[]][]} */
   const groups = [
     ['组队与小游戏', [
       ['recruit', '成员列表的组队招募', '.team-summary'],
@@ -89,6 +105,7 @@ function createPanel(React, enabled) {
       return () => node.removeEventListener('toggle', sync);
     }, []);
 
+    /** @param {string} key */
     function toggle(key) {
       const next = !flags[key];
       try { localStorage.setItem('kook-quiet.' + key, next ? 'on' : 'off'); }

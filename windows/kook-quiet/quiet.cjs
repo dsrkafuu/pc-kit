@@ -9,29 +9,40 @@ const { Script } = require('node:vm');
 const assert = require('node:assert/strict');
 const { createPanel, enabled, filterTools } = require('./panel.cjs');
 
+/** @param {Buffer} bytes */
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const marker = '/* KOOK-Quiet v';
 
 // 两个 GET 实现的前两个参数都是相对路径、查询参数。其他请求原样交还。
+/** @param {string} url @param {{position?: number, promotion_code?: string}} [query] */
 function quietAds(url, query) {
   if (url === '/api/v3/ad/list' && query?.position === 24)
     return Promise.resolve({ code: 0, data: { items: [] } });
   if (url !== '/api/v3/ad-placement/list' && url !== '/v3/ad-placement/list') return;
   // 频道横幅、房间轮播、退频、进房、开屏、商城自动弹窗、播放中心、表情、发现、点赞列表。
-  if (!query?.promotion_code && [2,3,4,5,6,7,9,10,11,13].includes(query?.position))
+  if (!query?.promotion_code && /** @type {(number | undefined)[]} */ ([2,3,4,5,6,7,9,10,11,13]).includes(query?.position))
     return Promise.resolve({ code: 0, data: [] });
 }
 
 // 语音面板的推广卡片。状态 2 展示广告描述，3/4/8 分别是进行中、待领奖和待绑定。
+/** @param {{data?: {status?: number}[]}} result */
 function filterVoiceOffers(result) {
   if (!Array.isArray(result?.data)) return result;
   return { ...result, data: result.data.filter(task => task?.status !== 2) };
 }
 
+/**
+ * @typedef {{offset: string, size: number, integrity?: unknown, unpacked?: boolean, link?: string, files?: never}} ArchiveFile
+ * @typedef {{files: Record<string, ArchiveFile | ArchiveDirectory>}} ArchiveDirectory
+ * @typedef {{key: string, item: ArchiveFile, bytes: Buffer}} ArchiveEntry
+ * @param {Buffer} data
+ */
 function parseAsar(data) {
   const start = 8 + data.readUInt32LE(4);
   const header = JSON.parse(data.toString('utf8', 16, 16 + data.readUInt32LE(12)));
+  /** @type {ArchiveEntry[]} */
   const entries = [];
+  /** @param {ArchiveDirectory} dir @param {string} prefix */
   function walk(dir, prefix) {
     for (const [name, item] of Object.entries(dir.files)) {
       const key = prefix + name;
@@ -45,15 +56,17 @@ function parseAsar(data) {
     }
   }
   walk(header, '');
-  entries.sort((a, b) => a.item.offset - b.item.offset);
+  entries.sort((a, b) => Number(a.item.offset) - Number(b.item.offset));
   return { header, entries };
 }
 
+/** @param {string} js @param {string} from @param {string} to */
 function replaceOnce(js, from, to) {
   assert(js.split(from).length === 2, 'KOOK 界面结构已变化，无法定位 ' + from.slice(0, 42));
   return js.replace(from, () => to);
 }
 
+/** @param {string} js @param {string} chunk */
 function quietNavigation(js, chunk) {
   if (chunk === 'index') {
     // 只改根路由，保留手动进入发现页、搜索和活动深链。
@@ -83,11 +96,14 @@ function quietNavigation(js, chunk) {
   return js;
 }
 
+/** @param {string} js @param {string} chunk */
 function addQuietControls(js, chunk) {
   if (chunk === '7478') {
     const start = 'let u=c.default.label("[memoryWarning]")';
     assert(js.includes('a=n(96540)'), '标题栏 React 模块已变化');
-    js = replaceOnce(js, start, 'const QuietPanel=(' + createPanel + ')(a,' + enabled + ');' + start);
+    // v4 校验要求注入的函数逐字节相同，剔除单行类型注释以兼容已有备份。
+    const panelSource = createPanel.toString().replace(/^ +\/\*\* @(type|param) [^\n]*\*\/\n/gm, '');
+    js = replaceOnce(js, start, 'const QuietPanel=(' + panelSource + ')(a,' + enabled + ');' + start);
     return replaceOnce(js, 'C&&a.createElement(eT,null)',
       'C&&a.createElement(eT,null),C&&a.createElement(QuietPanel,null)');
   }
@@ -100,12 +116,15 @@ function addQuietControls(js, chunk) {
   return js;
 }
 
+/** @param {Buffer} data */
 function patch(data, version = 4) {
+  // Remove the JSDoc array cast to preserve the exact source of installed v1–v4 handlers.
+  const adSource = quietAds.toString().replace(/\/\*\* @type [^\n]*? \*\/ \((\[[\d,]+\])\)/, '$1');
   const { header, entries } = parseAsar(data);
   const changed = new Set();
   for (const entry of entries) {
     const nav = /^webapp\/build\/static\/js\/(7478|9875|7723)\.[a-f0-9]+(?:\.chunk)?\.js$/.exec(entry.key);
-    if (version >= 3 && nav) {
+    if (version >= 3 && nav?.[1]) {
       assert(!entry.item.integrity && !changed.has(nav[1]), '无法识别界面脚本');
       let js = quietNavigation(entry.bytes.toString('utf8'), nav[1]);
       if (version >= 4) js = addQuietControls(js, nav[1]);
@@ -115,7 +134,7 @@ function patch(data, version = 4) {
       continue;
     }
     const match = /^webapp\/build\/static\/js\/(index|9383|1422|toolbar)\.[a-f0-9]+\.js$/.exec(entry.key);
-    if (!match) continue;
+    if (!match?.[1]) continue;
     const chunk = match[1];
     assert(!entry.item.integrity && !changed.has(chunk), '无法识别资源格式');
     let js = entry.bytes.toString('utf8');
@@ -126,6 +145,7 @@ function patch(data, version = 4) {
       : /get:\(e,t,([nr])\)=>(\w+\(e,"GET",t,\1\))(?=,getGuildListWithRetry:)/g;
     const hits = [...js.matchAll(target)];
     assert.equal(hits.length, 1, 'GET 实现已变更 ' + chunk);
+    assert(hits[0]);
     const [params, request] = hits[0][0].split('=>');
     let handler = request;
     if (version >= 2 && !legacy) {
@@ -138,7 +158,7 @@ function patch(data, version = 4) {
       }
     }
     js = js.replace(target, () => params + '=>' + marker + version + ' */(' +
-      quietAds.toString() + ')(e,t)??' + handler);
+      adSource + ')(e,t)??' + handler);
     if (legacy) {
       const call = 'this._buildAdBoxNode(),';
       assert(js.split(call).length === 2 && js.includes('newGuildLeftTop'), '横幅布局已变更');
@@ -164,10 +184,11 @@ function patch(data, version = 4) {
   const result = Buffer.concat([buf, ...entries.map(e => e.bytes)]);
   const check = parseAsar(result).entries;
   assert(check.length === entries.length && check.every((e,i) =>
-    e.key === entries[i].key && e.bytes.equals(entries[i].bytes)), '打包校验失败');
+    e.key === entries[i]?.key && e.bytes.equals(entries[i].bytes)), '打包校验失败');
   return result;
 }
 
+/** @param {string} file @param {string} action */
 function update(file, action) {
   assert(['apply','status','restore'].includes(action), '用法: node quiet.cjs status|apply|restore');
   const backup = file + '.quiet-original';
@@ -207,13 +228,14 @@ function update(file, action) {
 
 if (require.main === module) {
   try {
+    assert(process.env.USERPROFILE, '找不到当前用户目录');
     const root = path.join(process.env.USERPROFILE, 'AppData/Local/KOOK');
     const versions = fs.readdirSync(root).filter(v => /^app-\d+(\.\d+)+$/.test(v))
       .sort((a,b) => b.localeCompare(a, 'en', {numeric:true}));
-    assert(versions.length, '找不到 KOOK');
+    assert(versions[0], '找不到 KOOK');
     update(path.join(root, versions[0], 'resources/app.asar'), process.argv[2] || 'status');
   } catch (error) {
-    console.error(error.message);
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }
 }

@@ -1,4 +1,5 @@
 .temp/
+node_modules/
 windows/maintenance-logs/
 .DS_Store
 Thumbs.db

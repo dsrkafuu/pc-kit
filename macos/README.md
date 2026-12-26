@@ -10,16 +10,16 @@
 
 ```sh
 bun cleanup-ai-app-cache.ts --dry-run
-bun cleanup-ai-app-cache.ts --app Codex,Claude --dry-run
+bun cleanup-ai-app-cache.ts --app VSCode,OpenCode --dry-run
 bun cleanup-ai-app-cache.ts --help
 ```
 
-默认扫描 Codex、Antigravity（含 agy）和 VS Code（含 Copilot）。指定 `--app` 后只扫描选中的应用。Claude 需要显式选择。
+默认选中全部五组应用。可用 `--app` 指定一组或多组，详见[跨平台清理范围和保留项](../docs/ai-cache.md)。
 
-检查预览结果，退出所选应用及相关 CLI，再去掉 `--dry-run`，在终端输入 `y` 确认。例如，只清理 Codex 和 Claude 时运行以下命令。
+检查预览结果，退出所选应用及相关 CLI，再去掉 `--dry-run`，在终端输入 `y` 确认。例如，只清理 VS Code 和 OpenCode 时运行以下命令。
 
 ```sh
-bun cleanup-ai-app-cache.ts --app Codex,Claude
+bun cleanup-ai-app-cache.ts --app VSCode,OpenCode
 ```
 
 - `--what-if` 与 `--dry-run` 等效。预览不会删除文件或写入清理日志。
