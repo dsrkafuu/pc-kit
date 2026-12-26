@@ -3,8 +3,8 @@
   Previews and removes rebuildable caches from supported AI applications.
 
 .DESCRIPTION
-  Scans caches and diagnostic logs for ChatGPT, Codex, VS Code with Copilot,
-  Google Antigravity and OpenCode under the current Windows profile.
+  Scans desktop caches and diagnostics for ChatGPT (including Codex), plus
+  VS Code with Copilot, Google Antigravity and OpenCode.
   All supported applications are selected by default. Use -App to limit the
   cleanup to one or more applications.
 
@@ -14,24 +14,15 @@
   storage, and workspaces are intentionally excluded. If a single cache file is
   locked or access-protected, the script records it and continues with the other
   files instead of aborting the whole cleanup.
-  Codex's browser extension host and sandbox service may remain running. Their
-  installed binaries, plugin data, and sandbox state are never cleanup targets.
+  The ChatGPT profile never cleans CODEX_HOME, CLI logs, plugin staging or runtimes.
   App-container execution resolves the user's real Local AppData for previews,
   but actual cleanup requires a normal PowerShell window with desktop process
-  visibility. Packaged and unpackaged Codex data locations are both checked.
+  visibility. Both packaged and unpackaged desktop locations are checked.
 
 .PARAMETER App
-  Selects ChatGPT, Codex, VSCode, Antigravity or OpenCode. Values can be passed as an array or a
-  comma-separated string. All three profiles are selected by default.
-
-.PARAMETER IncludePluginCaches
-  Includes remote Codex plugin installation staging entries whose entire trees
-  are older than seven days. Installed plugins under plugins\cache and .tmp
-  marketplace/maintenance state are always preserved.
-
-.PARAMETER IncludeRuntimeCaches
-  Includes Codex runtime installation staging directories older than seven days.
-  The active codex-primary-runtime directory is never included.
+  Selects ChatGPT, VSCode, Antigravity or OpenCode. Codex is an alias for
+  ChatGPT. Accepts an array or a comma-separated string. All four are selected
+  by default.
 
 .PARAMETER Yes
   Skips the script's y/yes confirmation prompt. PowerShell -Confirm behavior is
@@ -40,7 +31,7 @@
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -WhatIf
 
-  Displays candidates for all five applications without deleting anything.
+  Displays candidates for all four application groups without deleting anything.
 
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -App ChatGPT,OpenCode -WhatIf
@@ -48,20 +39,9 @@
   Displays only ChatGPT and OpenCode cache candidates.
 
 .EXAMPLE
-  .\cleanup-ai-app-cache.ps1 -App Codex -IncludePluginCaches -WhatIf
-
-  Includes stale plugin installation staging, preserving installed plugins.
-
-.EXAMPLE
   .\cleanup-ai-app-cache.ps1 -App VSCode -WhatIf
 
   Displays VS Code caches, Copilot embedding caches, diagnostic logs, and .copilot log files.
-
-.EXAMPLE
-  .\cleanup-ai-app-cache.ps1 -App Codex -IncludeRuntimeCaches -WhatIf
-
-  Includes stale Codex runtime installation staging in the preview while preserving
-  the active runtime.
 
 .EXAMPLE
   .\cleanup-ai-app-cache.ps1 -Yes
@@ -77,9 +57,7 @@
 #requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
 param(
-  [string[]]$App = @('ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode'),
-  [switch]$IncludePluginCaches,
-  [switch]$IncludeRuntimeCaches,
+  [string[]]$App = @('ChatGPT', 'VSCode', 'Antigravity', 'OpenCode'),
   [switch]$Yes
 )
 
@@ -217,36 +195,12 @@ function Get-RunningAiProcess {
         # Some protected processes do not expose their executable path.
       }
 
-      if ($SelectedApp -contains 'Codex') {
-        $codexPluginCacheRoot = Join-Path $script:CodexHome 'plugins\cache'
-        $codexPluginAppServerRoot = Join-Path $script:CodexHome 'plugins\.plugin-appserver'
-        $isPluginProcess = $processPath -and (
-          $processPath.StartsWith($codexPluginCacheRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
-          $processPath.StartsWith($codexPluginAppServerRoot + '\', [StringComparison]::OrdinalIgnoreCase))
-        $isStagingProcess = $processPath -and $processPath.StartsWith(
-          $script:CodexRuntimeCacheRoot + '\codex-runtime-install-',
-          [StringComparison]::OrdinalIgnoreCase)
-        $isRuntimeProcess = $processPath -and $processPath.StartsWith(
-          $script:CodexRuntimeCacheRoot + '\', [StringComparison]::OrdinalIgnoreCase)
-
-        # The browser's native messaging host may be restarted by the browser,
-        # independently of Codex Desktop. Windows may likewise keep the sandbox
-        # service alive. Neither uses a runtime directory selected for deletion.
-        # A service executing from optional install staging must still block it.
-        $isResidentComponent = -not $isStagingProcess -and (
-          ($process.ProcessName -ieq 'extension-host' -and $isPluginProcess) -or
-          $process.ProcessName -ieq 'codex-windows-sandbox-service')
-
-        if (-not $isResidentComponent -and (
-            $process.ProcessName -match '^(ChatGPT|codex(?:-|$))' -or
-            $isRuntimeProcess -or $isPluginProcess)) {
-          $isMatch = $true
-        }
-      }
-
-      if ($SelectedApp -contains 'ChatGPT' -and $process.ProcessName -match '^ChatGPT(?:$|[ -])' -and
-          $processPath -notmatch '\\OpenAI\.Codex_[^\\]+\\') {
-        $isMatch = $true
+      if ($SelectedApp -contains 'ChatGPT') {
+        # The current ChatGPT executable is installed in the OpenAI.Codex package.
+        # Older clients used Codex.exe. A standalone CLI does not own desktop caches.
+        $isMatch = $process.ProcessName -match '^ChatGPT(?:$|[ -])' -or (
+          $process.ProcessName -ieq 'Codex' -and (
+            -not $processPath -or $processPath -match '\\(?:app|Codex)\\Codex\.exe$'))
       }
       if ($SelectedApp -contains 'Antigravity' -and (
           $process.ProcessName -match '^(?:agy$|antigravity(?:$|[ -]))' -or
@@ -372,23 +326,6 @@ function Get-DesktopCacheTargets {
   }
 }
 
-function Get-StaleStagingTargets {
-  param([string]$Root, [string]$Filter = '*', [string]$Label)
-
-  $cutoff = (Get-Date).AddDays(-7)
-  foreach ($entry in Get-ChildItem -LiteralPath $Root -Force -Directory -Filter $Filter -ErrorAction SilentlyContinue) {
-    if ($entry.LastWriteTime -ge $cutoff) { continue }
-    try {
-      Assert-SafeTarget -LiteralPath $entry.FullName
-      $tree = @($entry) + @(Get-SafeTreeItems -LiteralPath $entry.FullName)
-      if (@($tree | Where-Object { $_.LastWriteTime -ge $cutoff }).Count -eq 0) {
-        @{ App = 'Codex'; Path = $entry.FullName; Label = $Label; StaleTree = $true }
-      }
-    }
-    catch { Write-Warning "Skipping unsafe staging entry: $($_.Exception.Message)" }
-  }
-}
-
 function Write-CleanupLog {
   param([Parameter(Mandatory)][string]$Message)
 
@@ -408,14 +345,6 @@ function Remove-CleanupTarget {
     return
   }
   Assert-SafeTarget -LiteralPath $Target.Path
-  # Staging may have become active since the preview or the confirmation prompt.
-  if ($Target.StaleTree) {
-    $tree = @(Get-Item -LiteralPath $Target.Path -Force) + @(Get-SafeTreeItems -LiteralPath $Target.Path)
-    if (@($tree | Where-Object { $_.LastWriteTime -ge (Get-Date).AddDays(-7) }).Count -gt 0) {
-      Write-CleanupLog "Skipped recently modified staging: $($Target.Path)"
-      return
-    }
-  }
   $removedBytes = 0L
   $removedFiles = 0
   $failureDetails = [Collections.Generic.List[string]]::new()
@@ -536,8 +465,8 @@ function Remove-CleanupTarget {
   }
 }
 
-$supportedApps = @('ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode')
-$aliases = @{ copilot = 'VSCode'; VSCodeCopilot = 'VSCode'; agy = 'Antigravity' }
+$supportedApps = @('ChatGPT', 'VSCode', 'Antigravity', 'OpenCode')
+$aliases = @{ Codex = 'ChatGPT'; copilot = 'VSCode'; VSCodeCopilot = 'VSCode'; agy = 'Antigravity' }
 $requestedApps = @($App | ForEach-Object { $_ -split ',' } | ForEach-Object {
     $name = $_.Trim()
     if ($aliases.ContainsKey($name)) { $aliases[$name] } elseif ($name) { $name }
@@ -557,11 +486,11 @@ $script:LocalAppDataRoot = Get-LocalAppDataRoot
 if ($script:IsAppContainer -and -not $WhatIfPreference) {
   throw 'Actual cleanup must run in a normal PowerShell window outside the app container. Use -WhatIf here.'
 }
-$script:CodexHome = if ($selectedApps -contains 'Codex') {
+$script:CodexHome = if ($selectedApps -contains 'ChatGPT') {
   Get-AiAppHome -EnvironmentVariable 'CODEX_HOME' -DefaultPath (Join-Path $env:USERPROFILE '.codex')
 }
 else { $null }
-$script:CodexSqliteRoots = @(if ($selectedApps -contains 'Codex') { Get-CodexSqliteRoots })
+$script:CodexSqliteRoots = @(if ($selectedApps -contains 'ChatGPT') { Get-CodexSqliteRoots })
 $chatRoots = @(if ($selectedApps -contains 'ChatGPT') {
     Join-Path $env:APPDATA 'ChatGPT'
     $packages = Join-Path $script:LocalAppDataRoot 'Packages'
@@ -594,31 +523,20 @@ $script:CopilotHome = if ($selectedApps -contains 'VSCode') {
   Get-AiAppHome -EnvironmentVariable 'COPILOT_HOME' -DefaultPath (Join-Path $env:USERPROFILE '.copilot')
 }
 else { $null }
-$script:CodexPackageRoots = @(if ($selectedApps -contains 'Codex') { Get-CodexPackageRoots })
-$script:CodexRuntimeCacheRoot = if ($selectedApps -contains 'Codex') {
-  [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE '.cache\codex-runtimes')).TrimEnd('\')
-}
-else { $null }
-$script:CodexWebRoots = @(if ($selectedApps -contains 'Codex') {
+$script:CodexPackageRoots = @(if ($selectedApps -contains 'ChatGPT') { Get-CodexPackageRoots })
+$script:CodexWebRoots = @(if ($selectedApps -contains 'ChatGPT') {
   foreach ($packageRoot in $script:CodexPackageRoots) {
     Join-Path $packageRoot 'LocalCache\Roaming\Codex\web\Codex'
   }
   Join-Path $env:APPDATA 'Codex\web\Codex'
 })
-$script:CodexAppLogsRoots = @(if ($selectedApps -contains 'Codex') {
+$script:CodexAppLogsRoots = @(if ($selectedApps -contains 'ChatGPT') {
   foreach ($packageRoot in $script:CodexPackageRoots) {
     Join-Path $packageRoot 'LocalCache\Local\Codex\Logs'
   }
   Join-Path $script:LocalAppDataRoot 'Codex\Logs'
 })
-$script:CodexTempRoots = @(if ($selectedApps -contains 'Codex') {
-  $env:TEMP
-  Join-Path $script:LocalAppDataRoot 'Temp'
-}) | Select-Object -Unique
 $script:ApprovedRoots = @(
-  $script:CodexHome
-  $script:CodexPackageRoots
-  $script:CodexRuntimeCacheRoot
   $script:CodexWebRoots
   $($script:CodexAppLogsRoots | ForEach-Object { Split-Path $_ -Parent })
   $chatRoots
@@ -628,7 +546,6 @@ $script:ApprovedRoots = @(
   $(if ($selectedApps -contains 'Antigravity') { $agyHome; $agyCliHome })
   $(if ($selectedApps -contains 'OpenCode') { $openDesktop; $openCache; $openData })
   $script:CopilotHome
-  $script:CodexTempRoots
 ) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') }
 $script:ProtectedRoots = @(
   $script:CodexSqliteRoots
@@ -640,15 +557,9 @@ $script:ProtectedRoots = @(
         Join-Path $openData $name
       }
     })
-  $(if ($script:CodexHome) {
-      foreach ($name in @('sessions', 'archived_sessions', 'worktrees', 'attachments',
-          'visualizations', 'browser', 'computer-use', 'memories', 'memories_v2',
-          'memories_extensions', 'sqlite', 'pets', 'dictation-history',
-          'plugins\cache', 'plugins\.plugin-appserver', '.sandbox-bin', '.sandbox-secrets', '.tmp')) {
-        Join-Path $script:CodexHome $name
-      }
-    })
-  $(if ($script:CodexRuntimeCacheRoot) { Join-Path $script:CodexRuntimeCacheRoot 'codex-primary-runtime' })
+  $script:CodexHome
+  Join-Path $env:USERPROFILE '.codex'
+  Join-Path $env:USERPROFILE '.cache\codex-runtimes'
   $(foreach ($webRoot in $script:CodexWebRoots) {
       foreach ($name in @('artifact-sessions', 'executor-plugins', 'storage-cache', 'windows-msix-updater')) {
         Join-Path $webRoot $name
@@ -677,56 +588,22 @@ $script:FailedFiles = 0
 $script:LogPath = $null
 $targetDefinitions = @()
 
-if ($selectedApps -contains 'Codex') {
-  $staleCodexArtifactCutoff = (Get-Date).AddDays(-7)
-  $targetDefinitions += @(
-    @{ App = 'Codex'; Path = (Join-Path $script:CodexHome 'cache'); Label = 'catalog and app cache' }
-    @{ App = 'Codex'; Path = (Join-Path $script:CodexHome 'log'); Label = 'CLI log directory' }
-    @{ App = 'Codex'; Path = (Join-Path $script:CodexHome 'models_cache.json'); Label = 'model catalog cache' }
-  )
+if ($selectedApps -contains 'ChatGPT') {
   foreach ($logsRoot in $script:CodexAppLogsRoots) {
-    $targetDefinitions += @{ App = 'Codex'; Path = $logsRoot; Label = 'app logs' }
-  }
-  foreach ($packageRoot in $script:CodexPackageRoots) {
-    $targetDefinitions += @{ App = 'Codex'; Path = (Join-Path $packageRoot 'LocalCache\Local\Microsoft\vscode-cpptools\ipch'); Label = 'C/C++ IntelliSense IPCH cache' }
+    $targetDefinitions += @{ App = 'ChatGPT'; Path = $logsRoot; Label = 'app logs' }
   }
   foreach ($webRoot in $script:CodexWebRoots) {
-    $targetDefinitions += @(Get-BrowserCacheTargets -Application 'Codex' -Root $webRoot)
+    $targetDefinitions += @(Get-BrowserCacheTargets -Application 'ChatGPT' -Root $webRoot)
     foreach ($name in @('DeferredBrowserMetrics', 'component_crx_cache', 'extensions_crx_cache', 'Crashpad', 'sentry')) {
-      $targetDefinitions += @{ App = 'Codex'; Path = (Join-Path $webRoot $name); Label = "browser $name" }
+      $targetDefinitions += @{ App = 'ChatGPT'; Path = (Join-Path $webRoot $name); Label = "browser $name" }
     }
     $browserProfiles = @((Join-Path $webRoot 'Default'), (Join-Path $webRoot 'codex-browser-app'))
     $partitionRoot = Join-Path $webRoot 'Default\Partitions'
     $browserProfiles += @(Get-ChildItem -LiteralPath $partitionRoot -Directory -Force -Filter 'codex-*' -ErrorAction SilentlyContinue |
       ForEach-Object { $_.FullName })
     foreach ($profile in $browserProfiles) {
-      $targetDefinitions += @(Get-BrowserCacheTargets -Application 'Codex' -Root $profile)
+      $targetDefinitions += @(Get-BrowserCacheTargets -Application 'ChatGPT' -Root $profile)
     }
-  }
-  foreach ($tempRoot in $script:CodexTempRoots) {
-    $targetDefinitions += @{ App = 'Codex'; Path = (Join-Path $tempRoot 'openai-docs-cache'); Label = 'OpenAI documentation cache' }
-    $targetDefinitions += @(Get-ChildItem -LiteralPath $tempRoot -Force -Directory -Filter 'codex-review-objects-*' -ErrorAction SilentlyContinue |
-      ForEach-Object { @{ App = 'Codex'; Path = $_.FullName; Label = 'review temporary objects' } })
-  }
-
-  if ($IncludePluginCaches) {
-    $targetDefinitions += @(Get-StaleStagingTargets -Root (Join-Path $script:CodexHome 'plugins\.remote-plugin-install-staging') -Label 'stale remote plugin install staging')
-  }
-
-  $targetDefinitions += @(Get-ChildItem -LiteralPath $script:CodexHome -Force -File -ErrorAction SilentlyContinue |
-    Where-Object {
-      $_.Name -like '..codex-global-state.json*.tmp-*' -and
-      $_.LastWriteTime -lt $staleCodexArtifactCutoff
-    } |
-    ForEach-Object { @{ App = 'Codex'; Path = $_.FullName; Label = 'stale global-state temporary file' } })
-
-  $sandboxLogRoot = Join-Path $script:CodexHome '.sandbox'
-  $targetDefinitions += @(Get-ChildItem -LiteralPath $sandboxLogRoot -Force -File -Filter 'sandbox*.log' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^sandbox[.-].+\.log$' -and $_.LastWriteTime -lt $staleCodexArtifactCutoff } |
-    ForEach-Object { @{ App = 'Codex'; Path = $_.FullName; Label = 'stale sandbox diagnostic log' } })
-
-  if ($IncludeRuntimeCaches) {
-    $targetDefinitions += @(Get-StaleStagingTargets -Root $script:CodexRuntimeCacheRoot -Filter 'codex-runtime-install-*' -Label 'stale runtime installation staging')
   }
 }
 
@@ -822,7 +699,6 @@ $targets = @(foreach ($definition in $targetDefinitions) {
       Bytes = $bytes
       Path = $fullPath
       FileOnly = $definition.ContainsKey('FileOnly')
-      StaleTree = ($definition.ContainsKey('StaleTree') -and $definition.StaleTree)
     }
   })
 
@@ -830,18 +706,12 @@ Write-Host ''
 Write-Host 'AI app cache cleanup preview'
 Write-Host '============================'
 Write-Host "Selected apps: $($selectedApps -join ', ')"
-if ($selectedApps -contains 'Codex') {
-  Write-Host 'Codex browser extension-host and sandbox service may remain running; their runtimes and state are preserved.'
-  Write-Host "Codex package roots: $($script:CodexPackageRoots -join ', ')"
-  if ($script:CodexSqliteRoots.Count -gt 0) {
-    Write-Host "Codex SQLite locations (protected): $($script:CodexSqliteRoots -join ', ')"
-  }
-  Write-Host "Codex runtime installation staging included: $IncludeRuntimeCaches"
+if ($selectedApps -contains 'ChatGPT') {
+  Write-Host 'ChatGPT includes Codex desktop caches and logs. CLI data and runtimes are excluded.'
 }
 if ($script:IsAppContainer) {
   Write-Host "App-container preview: using user Local AppData at $($script:LocalAppDataRoot). Run actual cleanup in a normal PowerShell window."
 }
-if ($selectedApps -contains 'Codex') { Write-Host "Codex stale plugin installation staging included: $IncludePluginCaches" }
 if ($selectedApps -contains 'VSCode') { Write-Host "Copilot home (logs only): $($script:CopilotHome)" }
 Write-Host ''
 
@@ -854,13 +724,6 @@ $targets | Sort-Object Bytes -Descending | Select-Object App, Label, MB, Path | 
 $totalBytes = [int64](($targets | Measure-Object -Property Bytes -Sum).Sum)
 Write-Host ("Total reclaimable space: {0:N2} MB across {1} items." -f ($totalBytes / 1MB), $targets.Count)
 Write-Host 'Conversation history, login state, configuration, current runtimes, state databases, and workspaces are excluded.'
-if (-not $IncludePluginCaches -and $selectedApps -contains 'Codex') {
-  Write-Host 'Codex plugin staging is excluded. Use -IncludePluginCaches for stale staging; installed plugins are always preserved.'
-}
-if (-not $IncludeRuntimeCaches -and $selectedApps -contains 'Codex') {
-  Write-Host 'Codex runtime installation staging is excluded. Use -IncludeRuntimeCaches for stale install payloads.'
-}
-
 $running = @(Get-RunningAiProcess -SelectedApp $selectedApps)
 if ($running.Count -gt 0) {
   $details = Format-ProcessList -Process $running
@@ -893,14 +756,6 @@ New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
 $script:LogPath = Join-Path $logRoot ("ai-app-cache-cleanup-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 Write-CleanupLog "AI app cache cleanup started at $(Get-Date -Format o)"
 Write-CleanupLog "Selected apps: $($selectedApps -join ', ')"
-if ($selectedApps -contains 'Codex') {
-  Write-CleanupLog "Codex package roots: $($script:CodexPackageRoots -join ', ')"
-  if ($script:CodexSqliteRoots.Count -gt 0) {
-    Write-CleanupLog "Codex SQLite locations (protected): $($script:CodexSqliteRoots -join ', ')"
-  }
-  Write-CleanupLog "Codex runtime installation staging included: $IncludeRuntimeCaches"
-  Write-CleanupLog "Codex stale plugin installation staging included: $IncludePluginCaches"
-}
 
 foreach ($target in $targets) {
   Remove-CleanupTarget -Target $target
@@ -909,7 +764,7 @@ foreach ($target in $targets) {
 $removed = '{0:N2} MB' -f ($script:RemovedBytes / 1MB)
 if ($script:FailedItems -gt 0) {
   Write-CleanupLog "Completed with warnings. Removed $($script:RemovedItems) cache items totaling $removed; skipped $($script:FailedItems) cache targets ($($script:FailedFiles) paths)."
-  Write-CleanupLog 'Locked cache files may be retried after their owner exits naturally; resident Codex components need not be stopped.'
+  Write-CleanupLog 'Locked cache files may be retried after their owner exits naturally.'
 }
 else {
   Write-CleanupLog "Completed. Removed $($script:RemovedItems) cache items totaling $removed."

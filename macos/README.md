@@ -14,7 +14,7 @@ bun cleanup-ai-app-cache.ts --app VSCode,OpenCode --dry-run
 bun cleanup-ai-app-cache.ts --help
 ```
 
-默认选中全部五组应用。可用 `--app` 指定一组或多组，详见[跨平台清理范围和保留项](../docs/ai-cache.md)。
+默认选中全部四组应用。`--app ChatGPT` 和 `--app Codex` 都只选择合并后的桌面端。可用 `--app` 指定一组或多组，详见[跨平台清理范围和保留项](../docs/ai-cache.md)。
 
 检查预览结果，退出所选应用及相关 CLI，再去掉 `--dry-run`，在终端输入 `y` 确认。例如，只清理 VS Code 和 OpenCode 时运行以下命令。
 
@@ -23,7 +23,6 @@ bun cleanup-ai-app-cache.ts --app VSCode,OpenCode
 ```
 
 - `--what-if` 与 `--dry-run` 等效。预览不会删除文件或写入清理日志。
-- `--include-plugin-caches` 和 `--include-runtime-caches` 分别包含至少 7 天未修改的 Codex 远程插件和运行时安装暂存。
 - `--yes` 跳过交互确认，仍会检查应用进程。清理日志位于 `~/Library/Logs/ai-app-cache-cleanup/`。
 
 ## 查询 SDR 白值

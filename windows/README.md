@@ -6,7 +6,7 @@
 
 | 工具 | 用途 | 执行前检查 |
 | --- | --- | --- |
-| [AI 应用缓存清理](cleanup-ai-app-cache.ps1) | 清理五组 AI 应用的缓存和日志 | 先用 `-WhatIf` 预览，清理前退出所选应用 |
+| [AI 应用缓存清理](cleanup-ai-app-cache.ps1) | 清理四组 AI 应用的缓存和日志 | 先用 `-WhatIf` 预览，清理前退出所选应用 |
 | [注册表清理](context-menu-encoding-fix.ps1) | 删除 HKLM 中与 HKCU 重名的顶层空类项 | 先用 `-WhatIf` 逐项核对，实际删除需要管理员权限 |
 | [虚拟化安全检查](check-windows-virtualization-security.ps1) | 查看 Hyper-V、VBS 和相关安全能力 | 只读，管理员权限可获取更完整的结果 |
 | [SDR 白值检查](check-sdr-white-level.ps1) | 读取活动显示器的 SDR 白值和参考亮度 | 只读，普通用户即可运行 |
@@ -25,7 +25,7 @@
 
 [跨平台清理范围和保留项](../docs/ai-cache.md) · [PowerShell 源码](cleanup-ai-app-cache.ps1)
 
-从 `windows/` 目录运行。省略 `-App` 会选中全部五组。以下命令分别预览全部、单独预览 ChatGPT、预览 VS Code 和 OpenCode，最后一条需要交互确认。
+从 `windows/` 目录运行。省略 `-App` 会选中全部四组。以下命令分别预览全部、单独预览 ChatGPT、预览 VS Code 和 OpenCode，最后一条需要交互确认。
 
 ```powershell
 pwsh -NoProfile -File .\cleanup-ai-app-cache.ps1 -WhatIf
@@ -34,9 +34,9 @@ pwsh -NoProfile -File .\cleanup-ai-app-cache.ps1 -App VSCode,OpenCode -WhatIf
 pwsh -NoProfile -File .\cleanup-ai-app-cache.ps1 -App VSCode,OpenCode
 ```
 
-Windows 同时检查 MSIX 和普通安装目录。ChatGPT 检查 `OpenAI.ChatGPT-Desktop_*` 的 Roaming 子目录及 `%APPDATA%\ChatGPT`。Codex 检查 `OpenAI.Codex_*` 的缓存、应用日志、IntelliSense 索引和普通安装版 `%APPDATA%\Codex\web\Codex`。浏览器分区仅选择指定名称的缓存，保留站点数据。
+ChatGPT 组同时检查当前 `OpenAI.Codex_*` 和旧版 `OpenAI.ChatGPT-Desktop_*` 的桌面缓存，也支持普通安装的 `%APPDATA%\Codex\web\Codex` 和 `%APPDATA%\ChatGPT`。旧命令 `-App Codex` 等同于 `-App ChatGPT`。
 
-Codex 的浏览器扩展宿主和沙箱服务可以常驻。请退出桌面客户端、CLI 及 app-server 后再清理。打包在 Codex 中的 ChatGPT 进程也可能触发进程保护。MSIX 容器内仅支持 `-WhatIf`，实际清理请从桌面 PowerShell 运行。
+清理前请退出 ChatGPT 桌面端。浏览器扩展宿主和沙箱服务可以常驻。MSIX 容器内仅支持 `-WhatIf`，实际清理请从桌面 PowerShell 运行。
 
 ## 清理重复的空注册表类项
 

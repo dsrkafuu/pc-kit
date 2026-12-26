@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { dirname, join, resolve } from 'node:path';
 
 const windows = process.platform === 'win32';
-const apps = ['ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode'];
+const apps = ['ChatGPT', 'VSCode', 'Antigravity', 'OpenCode'];
 const macScript = resolve('macos/cleanup-ai-app-cache.ts');
 
-test('macOS CLI accepts all five profiles and rejects retired names', () => {
+test('macOS CLI accepts four profiles and the Codex alias and rejects retired names', () => {
   for (const [names, valid] of [
     [apps.join(','), true],
+    ['Codex', true],
     ['agy,copilot', true],
     ['Claude', false],
     ['DSH', false],
@@ -27,9 +28,17 @@ test.skipIf(!windows && process.platform !== 'darwin')(
     const chat = windows
       ? 'Local/Packages/OpenAI.ChatGPT-Desktop_fixture/LocalCache/Roaming/ChatGPT/Cache'
       : 'Library/Caches/com.openai.chat/fsCachedData';
-    const targets = [
+    const desktop = [
       chat,
-      '.codex/cache',
+      windows
+        ? 'Local/Packages/OpenAI.Codex_fixture/LocalCache/Roaming/Codex/web/Codex/Default/Cache'
+        : 'Library/Application Support/Codex/Default/Cache',
+      windows
+        ? 'Local/Packages/OpenAI.Codex_fixture/LocalCache/Local/Codex/Logs'
+        : 'Library/Logs/com.openai.codex',
+    ];
+    const targets = [
+      ...desktop,
       roaming + '/Code/CachedData',
       roaming + '/Code - Insiders/GPUCache',
       '.copilot/logs/cli.log',
@@ -41,6 +50,14 @@ test.skipIf(!windows && process.platform !== 'darwin')(
       roaming + '/ai.opencode.desktop/Cache',
     ];
     const keep = [
+      '.codex/cache/data',
+      '.codex/log/cli.log',
+      '.codex/models_cache.json',
+      '.codex/plugins/.remote-plugin-install-staging/pkg/file',
+      '.cache/codex-runtimes/codex-runtime-install-test/file',
+      'tmp/openai-docs-cache/file',
+      'tmp/codex-review-objects-test/file',
+      'Local/Packages/OpenAI.Codex_fixture/LocalCache/Local/Microsoft/vscode-cpptools/ipch/file',
       '.codex/sessions/thread.jsonl',
       '.codex/auth.json',
       '.copilot/session-state/session.json',
@@ -111,6 +128,17 @@ test.skipIf(!windows && process.platform !== 'darwin')(
       expect(rows).toHaveLength(targets.length);
       for (const target of targets) {
         expect(rows.some((line) => line.endsWith(join(home, target)))).toBe(true);
+      }
+      for (const app of ['ChatGPT', 'Codex', 'ChatGPT,Codex']) {
+        const merged = preview(app);
+        expect(merged).toHaveLength(desktop.length);
+        for (const path of desktop) {
+          expect(
+            merged.some(
+              (row) => /^(?:ChatGPT\s|.*\[ChatGPT\])/.test(row) && row.endsWith(join(home, path)),
+            ),
+          ).toBe(true);
+        }
       }
       const selected = preview('OpenCode');
       expect(selected).toHaveLength(4);

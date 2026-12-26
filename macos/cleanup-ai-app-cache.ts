@@ -18,14 +18,15 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 
-const apps = ['ChatGPT', 'Codex', 'VSCode', 'Antigravity', 'OpenCode'] as const;
+const apps = ['ChatGPT', 'VSCode', 'Antigravity', 'OpenCode'] as const;
 type App = (typeof apps)[number];
-type Target = { app: App; path: string; kind: 'directory' | 'file'; stale?: boolean };
+type Target = { app: App; path: string; kind: 'directory' | 'file' };
 type Entry = { path: string; info: Stats };
 type Warn = (message: string) => void;
 
 const appNames = new Map<string, App>([
   ...apps.map((app) => [app.toLowerCase(), app] as const),
+  ['codex', 'ChatGPT'],
   ['agy', 'Antigravity'],
   ['copilot', 'VSCode'],
   ['vscodecopilot', 'VSCode'],
@@ -42,20 +43,17 @@ const browserCaches = [
   'ShaderCache',
   'GPUPersistentCache',
 ];
-const sevenDays = 7 * 24 * 60 * 60 * 1000;
 const uid = process.getuid?.();
 
 const help = `用法：bun cleanup-ai-app-cache.ts [选项]
 
-默认扫描 ChatGPT、Codex、VS Code（含 Copilot）、Google Antigravity 和 OpenCode。
+默认扫描 ChatGPT（含 Codex 桌面端）、VS Code（含 Copilot）、Google Antigravity 和 OpenCode。
 默认列出缓存和诊断日志，应用退出后输入 y 确认清理。
 
-  --app <应用>                ChatGPT、Codex、VSCode（copilot）、Antigravity（agy）、OpenCode
+  --app <应用>                ChatGPT（别名 Codex）、VSCode（copilot）、Antigravity（agy）、OpenCode
                               可重复或用逗号分隔
   --what-if, --dry-run         只预览
   --yes                       跳过交互确认，仍须退出选中的应用
-  --include-plugin-caches     包含满 7 天未修改的 Codex 远程插件安装暂存
-  --include-runtime-caches    包含满 7 天未修改的 Codex 运行时安装暂存
   --help                      显示用法
 
 清理日志写入 ~/Library/Logs/ai-app-cache-cleanup/。`;
@@ -67,8 +65,6 @@ function readOptions() {
       'what-if': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       yes: { type: 'boolean' },
-      'include-plugin-caches': { type: 'boolean' },
-      'include-runtime-caches': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -155,14 +151,14 @@ function sqliteHomes(codexHome: string, userHome: string) {
 }
 
 function discover(userHome: string, options: ReturnType<typeof readOptions>, warn: Warn) {
-  const { selected, values } = options;
+  const { selected } = options;
   const library = join(userHome, 'Library');
   const support = join(library, 'Application Support');
   const caches = join(library, 'Caches');
   const logs = join(library, 'Logs');
   const defaultCodexHome = join(userHome, '.codex');
   const defaultCopilotHome = join(userHome, '.copilot');
-  const codexHome = selected.has('Codex')
+  const codexHome = selected.has('ChatGPT')
     ? absolutePath(process.env.CODEX_HOME || defaultCodexHome, userHome, 'CODEX_HOME')
     : defaultCodexHome;
   const copilotHome = selected.has('VSCode')
@@ -173,30 +169,11 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
   const agyCliHome = join(userHome, '.gemini/antigravity-cli');
   const targets: Target[] = [];
   const protectedRoots = [
-    join(codexRuntimes, 'codex-primary-runtime'),
+    codexRuntimes,
+    defaultCodexHome,
+    codexHome,
     ...['artifact-sessions', 'executor-plugins', 'storage-cache'].map((name) =>
       join(support, 'Codex', name),
-    ),
-    ...[defaultCodexHome, codexHome].flatMap((root) =>
-      [
-        'auth.json',
-        'sessions',
-        'archived_sessions',
-        'worktrees',
-        'attachments',
-        'visualizations',
-        'browser',
-        'computer-use',
-        'memories',
-        'memories_v2',
-        'memories_extensions',
-        'sqlite',
-        'pets',
-        'dictation-history',
-        'plugins/cache',
-        'plugins/.plugin-appserver',
-        '.tmp',
-      ].map((name) => join(root, name)),
     ),
     ...['brain', 'conversations', 'annotations', 'media_cas', 'plugin_data', 'bin'].map((name) =>
       join(agyHome, name),
@@ -220,13 +197,13 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
         'plugin-data',
       ].map((name) => join(root, name)),
     ),
-    ...(selected.has('Codex')
+    ...(selected.has('ChatGPT')
       ? [...new Set([defaultCodexHome, codexHome])].flatMap((path) => sqliteHomes(path, userHome))
       : []),
   ];
 
-  function add(app: App, path: string, kind: Target['kind'] = 'directory', stale = false) {
-    targets.push({ app, path, kind, stale });
+  function add(app: App, path: string, kind: Target['kind'] = 'directory') {
+    targets.push({ app, path, kind });
   }
   function children(root: string, kind: Target['kind'], pattern?: RegExp) {
     try {
@@ -248,50 +225,19 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
     for (const profile of children(join(root, 'Partitions'), 'directory')) addBrowser(app, profile);
   }
 
-  if (selected.has('Codex')) {
-    add('Codex', join(codexHome, 'cache'));
-    add('Codex', join(codexHome, 'log'));
-    add('Codex', join(codexHome, 'models_cache.json'), 'file');
-    add('Codex', join(logs, 'com.openai.codex'));
+  if (selected.has('ChatGPT')) {
+    add('ChatGPT', join(logs, 'com.openai.codex'));
     for (const root of [join(support, 'Codex'), join(caches, 'Codex')]) {
       for (const profile of [root, join(root, 'Default'), join(root, 'codex-browser-app')]) {
-        addBrowser('Codex', profile);
+        addBrowser('ChatGPT', profile);
         for (const partition of children(join(profile, 'Partitions'), 'directory', /^codex-/)) {
-          addBrowser('Codex', partition);
+          addBrowser('ChatGPT', partition);
         }
       }
     }
     for (const name of ['Crashpad', 'sentry', 'component_crx_cache', 'extensions_crx_cache']) {
-      add('Codex', join(support, 'Codex', name));
+      add('ChatGPT', join(support, 'Codex', name));
     }
-    for (const path of children(codexHome, 'file', /^\.\.codex-global-state\.json.*\.tmp-/)) {
-      add('Codex', path, 'file', true);
-    }
-
-    const temp = Bun.spawnSync(['/usr/bin/getconf', 'DARWIN_USER_TEMP_DIR'], { stderr: 'ignore' });
-    const tempPath = temp.stdout.toString().trim();
-    if (temp.success && isAbsolute(tempPath) && tempPath !== '/') {
-      const root = realpathSync(tempPath);
-      add('Codex', join(root, 'openai-docs-cache'));
-      for (const path of children(root, 'directory', /^codex-review-objects-/)) add('Codex', path);
-    }
-
-    if (values['include-plugin-caches']) {
-      for (const path of children(
-        join(codexHome, 'plugins/.remote-plugin-install-staging'),
-        'directory',
-      )) {
-        add('Codex', path, 'directory', true);
-      }
-    }
-    if (values['include-runtime-caches']) {
-      for (const path of children(codexRuntimes, 'directory', /^codex-runtime-install-/)) {
-        add('Codex', path, 'directory', true);
-      }
-    }
-  }
-
-  if (selected.has('ChatGPT')) {
     // Native macOS client: only the URL cache payload, never its application support container.
     add('ChatGPT', join(caches, 'com.openai.chat/fsCachedData'));
     for (const base of [support, caches]) addElectron('ChatGPT', join(base, 'ChatGPT'));
@@ -381,7 +327,7 @@ function discover(userHome: string, options: ReturnType<typeof readOptions>, war
     add('Antigravity', join(agyCliHome, 'cache/CHANGELOG.md'), 'file');
   }
 
-  return { targets, protectedRoots, codexHome, codexRuntimes, agyHome, agyCliHome };
+  return { targets, protectedRoots, agyHome, agyCliHome };
 }
 
 function scanTarget(target: Target, protectedRoots: string[]) {
@@ -407,9 +353,7 @@ function scanTarget(target: Target, protectedRoots: string[]) {
   const device = root.dev;
   const gpuCache = basename(target.path) === 'GPUPersistentCache';
   const entries: Entry[] = [];
-  const cutoff = Date.now() - sevenDays;
   let bytes = 0;
-  let fresh = false;
 
   // 保存后序快照，删除时仅处理已验证的条目，空目录最后移除。
   function visit(path: string, info: Stats) {
@@ -427,16 +371,11 @@ function scanTarget(target: Target, protectedRoots: string[]) {
     ) {
       throw new Error(`缓存包含受保护或不安全的路径：${path}`);
     }
-    if (target.stale && info.mtimeMs >= cutoff) {
-      fresh = true;
-      return;
-    }
     if (info.isDirectory()) {
       physicalPath(path, info);
       for (const name of readdirSync(path)) {
         const child = join(path, name);
         visit(child, lstatSync(child));
-        if (fresh) return;
       }
     } else {
       bytes += info.size;
@@ -444,7 +383,7 @@ function scanTarget(target: Target, protectedRoots: string[]) {
     entries.push({ path, info });
   }
   visit(target.path, root);
-  if (!fresh) return { root, entries, bytes, cutoff };
+  return { root, entries, bytes };
 }
 
 function processTable(column: 'comm' | 'args') {
@@ -470,10 +409,7 @@ function processTable(column: 'comm' | 'args') {
   return processes;
 }
 
-function runningApps(
-  selected: Set<App>,
-  { codexHome, codexRuntimes, agyHome, agyCliHome }: ReturnType<typeof discover>,
-) {
+function runningApps(selected: Set<App>, { agyHome, agyCliHome }: ReturnType<typeof discover>) {
   const processes = processTable('comm');
   const argumentsByPid =
     selected.has('OpenCode') || selected.has('VSCode')
@@ -483,22 +419,10 @@ function runningApps(
   for (const [pid, executable] of processes) {
     const name = basename(executable).toLowerCase();
     const args = /^(node|bun)$/.test(name) ? (argumentsByPid.get(pid) ?? '') : '';
-    const codexPlugin = ['plugins/cache', 'plugins/.plugin-appserver'].some((path) =>
-      pathInside(executable, join(codexHome, path)),
-    );
-    // Chrome 扩展宿主由 Chrome 启动，并存放在受保护的插件目录中。
-    const chromeExtensionHost =
-      name === 'chatgpt for chrome' &&
-      pathInside(executable, join(codexHome, 'plugins/cache/openai-bundled/chrome'));
     const matches: Record<App, boolean> = {
-      Codex:
-        /\/(?:ChatGPT|Codex|CodexCLI)\.app\/Contents\//i.test(executable) ||
-        /^(?:chatgpt|codex(?:-.+)?)$/.test(name) ||
-        pathInside(executable, codexRuntimes) ||
-        (codexPlugin && name !== 'extension-host' && !chromeExtensionHost),
       ChatGPT:
-        /\/ChatGPT(?: Classic)?\.app\/Contents\//i.test(executable) ||
-        (!chromeExtensionHost && /^chatgpt(?:$|[ -]|helper)/.test(name)),
+        /\/(?:ChatGPT(?: Classic)?|Codex)\.app\/Contents\//i.test(executable) ||
+        /^(?:chatgpt(?: classic|helper)?|(?:chatgpt|codex) helper(?: .*)?)$/.test(name),
       OpenCode:
         /\/OpenCode\.app\/Contents\//i.test(executable) ||
         /^opencode(?:$|[ -])/.test(name) ||
@@ -640,10 +564,7 @@ async function main() {
           try {
             const current = lstatSync(path);
             physicalPath(path, current);
-            if (
-              !sameEntry(current, info) ||
-              (target.stale && current.isFile() && current.mtimeMs >= scan.cutoff)
-            ) {
+            if (!sameEntry(current, info)) {
               throw new Error('条目在清理期间变化');
             }
             if (current.isDirectory()) rmdirSync(path);

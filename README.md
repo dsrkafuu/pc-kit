@@ -16,7 +16,7 @@ A personal collection of scripts and utilities for everyday tasks on Windows and
 
 ## 先预览缓存
 
-两个平台默认检查 **ChatGPT、Codex、VS Code（含 Copilot）、Google Antigravity 和 OpenCode**。ChatGPT 和 Codex 可单独选择。具体路径和保留范围见[清理说明](docs/ai-cache.md)。
+两个平台默认检查 **ChatGPT（含 Codex 桌面端）、VS Code（含 Copilot）、Google Antigravity 和 OpenCode**。`ChatGPT` 和 `Codex` 选择同一组桌面缓存。具体路径和保留范围见[清理说明](docs/ai-cache.md)。
 
 在仓库根目录运行下列命令可以预览候选项和预计可释放空间。
 
